@@ -108,8 +108,10 @@ python -m injury_analysis native-video \
   correction with the same frames if turns and budget remain. The app uses returned token
   counts and the same conservative rates as Pro. If either stage fails or the budget runs out,
   the run stops without a final verdict.
-- Open `report.md` for observed movement, ranked injury hypotheses, evidence for and against each, and
-  links to the exact frames. Each angle must have a cited finding. Review `native_report.json`
+- The terminal and `report.md` show the first-ranked possibility, the visible evidence behind it
+  and confidence in the match. If the judge abstains, they explain why. The linked `details.md`
+  retains the full ranking, counterevidence, assessment by level and frame links.
+  Each angle must have a cited finding. Review `native_report.json`
   for the structured verdict, `native_evidence.json` and `judge_prompt.txt` for the independent
   judge's inputs, `video_reads.jsonl` for requests and frame IDs,
   `decision_manifest.json` for source timestamps, and `usage.jsonl` for live estimates.

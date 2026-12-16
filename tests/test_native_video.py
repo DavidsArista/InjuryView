@@ -61,7 +61,7 @@ def _install(monkeypatch, handler):
     ("suggestive", "leans toward this hypothesis", True),
     ("supports_leading_hypothesis", "favors this hypothesis", False),
 ])
-def test_native_sdk_round_trip(monkeypatch, synthetic_video, tmp_path, assessment, summary, correct):
+def test_native_sdk_round_trip(monkeypatch, synthetic_video, tmp_path, assessment, summary, correct, capsys):
     bodies = []
 
     def handle(request):
@@ -129,8 +129,16 @@ def test_native_sdk_round_trip(monkeypatch, synthetic_video, tmp_path, assessmen
             assert base64.b64decode(media["image_url"].split(",")[1]) == (tmp_path / frame.path).read_bytes()
     with Image.open(tmp_path / "frames/f005.jpg") as image:
         assert image.size == (60, 50)
-    report = (tmp_path / "report.md").read_text()
+    brief = (tmp_path / "report.md").read_text()
+    stdout = capsys.readouterr().out
+    report = (tmp_path / "details.md").read_text()
     data = json.loads((tmp_path / "native_report.json").read_text())["final_verdict"]
+    lead = data["ranking"][0]
+    assert brief.startswith(f"# {lead['name']}\n\n{lead['support']}")
+    assert stdout.startswith(f"{lead['name']}\n\n{lead['support']}")
+    assert "Possible calf strain" not in brief + stdout
+    assert "Moderate confidence" in brief and "(details.md)" in brief
+    assert ("does not clearly distinguish" in brief) == (assessment == "inconclusive")
     assert data["evidence_sufficiency"] == assessment
     assert data["ranking"][0]["name"] == "Possible left Achilles rupture"
     assert report.index("Possible left Achilles rupture") < report.index(summary)
@@ -157,7 +165,8 @@ def test_mock_angles_no_keys_or_overwrite(synthetic_video, tmp_path):
     assert main(args + ["--subject", "torn Achilles"]) == 2
     assert main(args) == 0
     result = (tmp_path / "report.md").read_text()
-    assert "Offline fixture" in result and "### side" in result and "### front" in result
+    details = (tmp_path / "details.md").read_text()
+    assert "Offline fixture" in result and "### side" in details and "### front" in details
     assert "No supported injury hypothesis" in result and "Top-ranked possibility" not in result
     assert "How the explanations compare" not in result
     assert json.loads((tmp_path / "native_report.json").read_text())["final_verdict"]["ranking"] == []
@@ -415,7 +424,8 @@ def test_independent_native_judge(monkeypatch, tmp_path, synthetic_video, mode):
         assert image["type"] == "input_image" and image["detail"] == "high"
         assert base64.b64decode(image["image_url"].split(",")[1]) == (tmp_path / f"frames/{key}.jpg").read_bytes()
     assert settings["known_estimated_cost_usd"] == pytest.approx(len(rows) * 0.10)
-    report = (tmp_path / "report.md").read_text()
+    brief = (tmp_path / "report.md").read_text()
+    report = (tmp_path / "details.md").read_text()
     assert "Left ankle · high confidence" in report and "Heel lowering · moderate confidence" in report
     assert "**Possible structure** — Undetermined" in report
     assert "private-" not in (tmp_path / "judge_prompt.txt").read_text()
@@ -423,5 +433,9 @@ def test_independent_native_judge(monkeypatch, tmp_path, synthetic_video, mode):
     final = json.loads((tmp_path / "native_report.json").read_text())["final_verdict"]
     if mode == "abstain":
         assert final["ranking"] == [] and "No supported injury hypothesis" in report
+        assert brief.startswith("# No supported injury hypothesis\n\n" + final["rationale"])
+        assert "Possible ankle sprain" not in brief
     else:
         assert final == _decision() and "Possible ankle sprain" in report
+        assert brief.startswith("# Possible ankle sprain\n\n" + final["ranking"][0]["support"])
+        assert "Other explanations remain plausible" in brief

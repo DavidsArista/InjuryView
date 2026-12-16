@@ -239,8 +239,10 @@ def main(argv: list[str] | None = None) -> int:
             )
             effort = args.effort or ("medium" if args.combined else "high")
             spent = run_native_video(config, effort, combined=args.combined)
+            report = config.output_dir / "report.md"
+            print(report.read_text().removeprefix("# "))
             print(f"Estimated API spend for this invocation: ${spent:.4f}")
-            print(config.output_dir / "report.md")
+            print(report)
             return 0
         pro = args.pro or args.light
         if not pro and (args.max_cost_usd is not None or args.max_investigations is not None):

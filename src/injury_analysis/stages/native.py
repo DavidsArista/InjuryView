@@ -8,12 +8,32 @@ from injury_analysis.config import RunConfig
 from injury_analysis.constants import ASTRA_MODEL
 from injury_analysis.errors import RunStopped
 from injury_analysis.models.native import MAX_TURNS, NativeReport, NativeSession
-from injury_analysis.models.schemas import JudgedVerdict
+from injury_analysis.models.schemas import JudgedVerdict, NativeVerdict
 from injury_analysis.models.validation import mentioned_frame_ids
 from injury_analysis.video.native import VideoLibrary
 
 
-def _render(result: NativeReport, library: VideoLibrary, session: NativeSession) -> str:
+def render_summary(verdict: NativeVerdict, *, mock: bool, details: str = "details.md") -> str:
+    """Show the judge's first choice without turning rank order into certainty."""
+    if verdict.ranking:
+        lead = verdict.ranking[0]
+        title, reason = lead.name, lead.support
+        confidence = f"{lead.confidence.value.capitalize()} confidence in the visual match."
+        if verdict.evidence_sufficiency == "inconclusive":
+            confidence += " The footage does not clearly distinguish this from other explanations."
+        elif verdict.evidence_sufficiency == "suggestive":
+            confidence += " Other explanations remain plausible."
+    else:
+        title, reason = "No supported injury hypothesis", verdict.rationale
+        confidence = ""
+    sections = [f"# {title}", reason, confidence]
+    if mock:
+        sections.insert(0, "Offline fixture · No live analysis")
+    sections.append(f"[Full review and supporting frames]({details})")
+    return "\n\n".join(s for s in sections if s) + "\n"
+
+
+def _render_details(result: NativeReport, library: VideoLibrary, session: NativeSession) -> str:
     frames = library.manifest.by_id()
 
     def cite(ids):
@@ -100,7 +120,8 @@ def run_native_video(config: RunConfig, effort: str, *, combined: bool = False) 
         library = VideoLibrary(config)
         result = session.analyze(library)
         (directory / "native_report.json").write_text(result.model_dump_json(indent=2) + "\n")
-        (directory / "report.md").write_text(_render(result, library, session))
+        (directory / "details.md").write_text(_render_details(result, library, session))
+        (directory / "report.md").write_text(render_summary(result.final_verdict, mock=config.mock))
         settings["status"] = "completed"
         return session.spent
     finally:
