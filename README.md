@@ -91,7 +91,9 @@ python -m injury_analysis native-video \
 - The $5 limit is an estimate. Each turn reserves for the full conversation, uncompressed
   image patches and up to 8,192 output tokens. After each generation the app uses returned
   token counts and the same conservative rates as Pro. Replaying frames can add cost.
-  Missing usage, a provider failure or insufficient remaining budget stops the run.
+  A report that fails validation gets one correction using the same frames if turns and
+  budget remain. A second failure, missing usage, provider failure or insufficient
+  remaining budget stops the run.
 - Open `report.md` for the ranked movement hypotheses, evidence for and against each, and
   links to the exact frames. Each angle must have a cited finding. Review `native_report.json`
   for the structured verdict, `video_reads.jsonl` for requests and frame IDs,

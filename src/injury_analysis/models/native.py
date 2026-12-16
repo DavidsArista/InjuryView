@@ -35,7 +35,8 @@ observations from interpretations, including obscured evidence. Rank distinct vi
 patterns, with supporting and contrary evidence, confidence and frame IDs for each.
 Include insufficient_visual_evidence exactly once. Rank it first if a cause cannot be distinguished.
 Even then explain each plausible suggestion and why confidence is limited. Never invent alternatives.
-Do not diagnose, identify damaged tissue, grade an injury, or predict recovery."""
+Do not diagnose, identify damaged tissue, grade an injury, or predict recovery.
+Use calibrated language. Avoid words such as 'definitely' and 'confirmed', even in negations."""
 
 
 class NativeReport(APIModel):
@@ -145,11 +146,31 @@ class NativeSession:
                    for key in labels]
         content.append({"type": "input_text", "text": prompt})
         history = [{"role": "user", "content": content}]
+        correcting = False
         for turn in range(1, MAX_TURNS + 1):
             output = _fixture(turn, library) if self.config.mock else self._generate(history, turn, library)
             calls = [item for item in output if item["type"] in ("video_metadata_call", "video_read_call")]
             if not calls:
-                return _parse(output, library)
+                try:
+                    return _parse(output, library)
+                except RunStopped as exc:
+                    # Correct a rejected report in context, without repeating the video investigation.
+                    if correcting or turn == MAX_TURNS or self.config.mock or not any(
+                        part.get("type") == "output_text" for item in output if item["type"] == "message"
+                        for part in item["content"]
+                    ):
+                        raise
+                    correcting = True
+                    logging.info("Native report failed validation. Allowing one correction within budget.")
+                    history.extend(output)
+                    history.append({"role": "user", "content": (
+                        "Correct the report using only previously returned frames. No more tool calls. "
+                        "Retain uncertainty and the evidence. Address these validation errors only. "
+                        + str(exc)[:1500]
+                    )})
+                    continue
+            if correcting:
+                raise RunStopped("Unexpected video request during report correction.")
             if turn == MAX_TURNS:
                 break
             history.extend(output)

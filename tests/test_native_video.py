@@ -45,7 +45,8 @@ def _install(monkeypatch, handler):
     monkeypatch.setattr("injury_analysis.models.native.OpenAI", client)
 
 
-def test_native_sdk_round_trip(monkeypatch, synthetic_video, tmp_path):
+@pytest.mark.parametrize("correct", [False, True])
+def test_native_sdk_round_trip(monkeypatch, synthetic_video, tmp_path, correct):
     bodies = []
 
     def handle(request):
@@ -76,9 +77,14 @@ def test_native_sdk_round_trip(monkeypatch, synthetic_video, tmp_path):
             return _reply([_read(), _read(call="read-2", frames={
                 "fps": 8, "crop": {"x": 80, "y": 10, "width": 120, "height": 100},
                 "size": {"width": 60, "height": 50}})])
-        assert history[-5]["compression"] == 0.05
-        assert [v["call_id"] for v in history[-3:-1]] == ["read-1", "read-2"]
-        assert "f012 clip" in history[-1]["content"]
+        if len(bodies) == 3:
+            assert history[-5]["compression"] == 0.05
+            assert [v["call_id"] for v in history[-3:-1]] == ["read-1", "read-2"]
+            assert "f012 clip" in history[-1]["content"]
+        else:
+            assert correct and len(bodies) == 4
+            assert "definitely" in history[-1]["content"]
+            assert history[:-2] == bodies[2]["input"]
         finding = dict(claim="The subject is obscured.", verdict="not_visible",
                        rationale="Camera angle.", frame_ids=["f005", "f012"])
         ranked = dict(category="insufficient_visual_evidence", name="Unclear", confidence="high",
@@ -86,14 +92,16 @@ def test_native_sdk_round_trip(monkeypatch, synthetic_video, tmp_path):
         result = dict(findings=[finding], limitations=[], final_verdict=dict(
             ranking=[ranked], rationale="No clear movement.", rejected_assumptions=[],
             unresolved_questions=[], evidence_needed=["A clear view."]))
+        if correct and len(bodies) == 3:
+            ranked["support"] = "Definitely obscured."
         return _reply([{"type": "message", "content": [{"type": "output_text", "text": json.dumps(result)}]}])
 
     _install(monkeypatch, handle)
     assert main(_args(synthetic_video, tmp_path)) == 0
-    assert len(bodies) == 3
+    assert len(bodies) == 3 + int(correct)
     manifest = FrameManifest.model_validate_json((tmp_path / "decision_manifest.json").read_text())
     assert len(manifest.frames) == 12
-    for item, group in zip(bodies[-1]["input"][-3:-1], [manifest.frames[:4], manifest.frames[4:]], strict=True):
+    for item, group in zip(bodies[2]["input"][-3:-1], [manifest.frames[:4], manifest.frames[4:]], strict=True):
         assert item["type"] == "video_read_call_output"
         for media, frame in zip(item["output"]["frames"], group, strict=True):
             assert 0.25 <= media["timestamp_seconds"] == frame.time_s < 1.25
@@ -105,8 +113,9 @@ def test_native_sdk_round_trip(monkeypatch, synthetic_video, tmp_path):
     assert "Inconclusive verdict" in report and "(frames/f012.jpg)" in report
     assert "What limits confidence" in report
     rows = [json.loads(line) for line in (tmp_path / "usage.jsonl").read_text().splitlines()]
-    assert [r["images"] for r in rows] == [0, 0, 12]
-    assert sum(r["estimated_cost_usd"] for r in rows) == pytest.approx(0.30)
+    assert "Definitely" not in report
+    assert [r["images"] for r in rows] == [0, 0, 12] + ([12] if correct else [])
+    assert sum(r["estimated_cost_usd"] for r in rows) == pytest.approx(0.10 * len(bodies))
     for path in tmp_path.iterdir():
         if path.is_file():
             assert "not-for-logs" not in path.read_text() and "base64," not in path.read_text()
