@@ -8,6 +8,7 @@ from injury_analysis.config import RunConfig
 from injury_analysis.constants import ASTRA_MODEL
 from injury_analysis.errors import RunStopped
 from injury_analysis.models.native import MAX_TURNS, NativeReport, NativeSession
+from injury_analysis.models.validation import mentioned_frame_ids
 from injury_analysis.video.native import VideoLibrary
 
 
@@ -21,19 +22,26 @@ def _render(result: NativeReport, library: VideoLibrary, session: NativeSession)
 
     verdict = result.final_verdict
     source = "Offline fixture · No live analysis" if session.config.mock else f"{ASTRA_MODEL} · {session.effort}"
-    evidence = ("Inconclusive" if verdict.evidence_sufficiency == "inconclusive"
-                else "Supports the leading hypothesis")
     lines = ["# Native video review", "", source, "",
              "> These are possibilities based on visible movement. Video alone cannot establish a diagnosis.",
              "", "## Observed movement", "", verdict.observed_movement, ""]
     if verdict.ranking:
         lead = verdict.ranking[0]
-        lines.extend(["## Leading injury hypothesis", "", f"**{lead.name}** · {lead.confidence.value} confidence",
-                      "", "Confidence describes how well the movement fits this possibility.", ""])
+        comparison = {
+            "supports_leading_hypothesis": "The footage favors this hypothesis over the alternatives.",
+            "suggestive": "The footage leans toward this hypothesis, but the alternatives remain plausible.",
+            "inconclusive": "The footage does not clearly distinguish this possibility from other explanations.",
+        }[verdict.evidence_sufficiency]
+        lines.extend(["## Top-ranked possibility", "", f"**{lead.name}** · {lead.confidence.value} confidence in the visual match",
+                      "", "## How the explanations compare", "", f"**{comparison}**", ""])
     else:
-        lines.extend(["## No supported injury hypothesis", "",
-                      "The review abstained from ranking injuries.", ""])
-    lines.extend([f"## Evidence sufficiency — {evidence}", "", verdict.rationale, ""])
+        lines.extend(["## No supported injury hypothesis", ""])
+    lines.extend([verdict.rationale, ""])
+    key_frames = mentioned_frame_ids(verdict.rationale)
+    if key_frames:
+        lines.extend([f"**Key frames** — {cite(key_frames)}", ""])
+    if verdict.evidence_needed:
+        lines.extend(["## What would help most", "", verdict.evidence_needed[0], ""])
     if verdict.ranking:
         lines.extend(["## Ranked injury hypotheses", ""])
     for rank, item in enumerate(verdict.ranking, 1):
@@ -52,7 +60,7 @@ def _render(result: NativeReport, library: VideoLibrary, session: NativeSession)
     for heading, notes in (("Limitations", result.limitations),
                            ("Rejected assumptions", verdict.rejected_assumptions),
                            ("Unresolved questions", verdict.unresolved_questions),
-                           ("Evidence needed", verdict.evidence_needed)):
+                           ("Other useful evidence", verdict.evidence_needed[1:])):
         if notes:
             lines.extend([f"## {heading}", "", *[f"- {note}" for note in notes], ""])
     lines.append(f"{len(frames)} sampled frames including repeat reads · Silent video · "

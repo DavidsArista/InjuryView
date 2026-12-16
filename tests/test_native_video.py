@@ -56,8 +56,12 @@ def _install(monkeypatch, handler):
     monkeypatch.setattr("injury_analysis.models.native.OpenAI", client)
 
 
-@pytest.mark.parametrize("correct", [False, True])
-def test_native_sdk_round_trip(monkeypatch, synthetic_video, tmp_path, correct):
+@pytest.mark.parametrize(("assessment", "summary", "correct"), [
+    ("inconclusive", "does not clearly distinguish", False),
+    ("suggestive", "leans toward this hypothesis", True),
+    ("supports_leading_hypothesis", "favors this hypothesis", False),
+])
+def test_native_sdk_round_trip(monkeypatch, synthetic_video, tmp_path, assessment, summary, correct):
     bodies = []
 
     def handle(request):
@@ -73,6 +77,7 @@ def test_native_sdk_round_trip(monkeypatch, synthetic_video, tmp_path, correct):
         assert body["text"]["format"]["strict"]
         assert "insufficient_visual_evidence" not in json.dumps(body["text"]["format"]["schema"])
         assert "Rank it first if a cause cannot be distinguished" not in body["instructions"]
+        assert "suggestive" in body["instructions"]
         history = body["input"]
         if len(bodies) == 1:
             assert history[0]["content"][0] == {
@@ -104,8 +109,9 @@ def test_native_sdk_round_trip(monkeypatch, synthetic_video, tmp_path, correct):
         result = dict(findings=[finding], limitations=[], final_verdict=dict(
             observed_movement="The left foot stays planted during contact.",
             ranking=[ranked, _hypothesis(name="Possible calf strain", confidence="low")],
-            evidence_sufficiency="inconclusive", rationale="Contact obscures the cause.", rejected_assumptions=[],
-            unresolved_questions=[], evidence_needed=["A clear view."]))
+            evidence_sufficiency=assessment, rationale="The heel is partly obscured in f005.",
+            rejected_assumptions=[], unresolved_questions=[],
+            evidence_needed=["A side view would show heel movement.", "The subsequent steps."]))
         if correct and len(bodies) == 3:
             ranked["support"] = "Definitely obscured."
         return _reply([{"type": "message", "content": [{"type": "output_text", "text": json.dumps(result)}]}])
@@ -125,9 +131,14 @@ def test_native_sdk_round_trip(monkeypatch, synthetic_video, tmp_path, correct):
         assert image.size == (60, 50)
     report = (tmp_path / "report.md").read_text()
     data = json.loads((tmp_path / "native_report.json").read_text())["final_verdict"]
-    assert data["evidence_sufficiency"] == "inconclusive"
+    assert data["evidence_sufficiency"] == assessment
     assert data["ranking"][0]["name"] == "Possible left Achilles rupture"
-    assert report.index("Possible left Achilles rupture") < report.index("Evidence sufficiency — Inconclusive")
+    assert report.index("Possible left Achilles rupture") < report.index(summary)
+    assert "Evidence sufficiency —" not in report
+    assert "**Key frames**" in report and "f005](frames/f005.jpg)" in report
+    assert report.index("What would help most") < report.index("Ranked injury hypotheses")
+    assert report.count("A side view would show heel movement.") == 1
+    assert "The subsequent steps." in report
     assert "2. Possible calf strain" in report and "(frames/f012.jpg)" in report
     assert "What weighs against it" in report and "The next step is obscured." in report
     rows = [json.loads(line) for line in (tmp_path / "usage.jsonl").read_text().splitlines()]
@@ -147,7 +158,8 @@ def test_mock_angles_no_keys_or_overwrite(synthetic_video, tmp_path):
     assert main(args) == 0
     result = (tmp_path / "report.md").read_text()
     assert "Offline fixture" in result and "### side" in result and "### front" in result
-    assert "No supported injury hypothesis" in result and "Leading injury hypothesis" not in result
+    assert "No supported injury hypothesis" in result and "Top-ranked possibility" not in result
+    assert "How the explanations compare" not in result
     assert json.loads((tmp_path / "native_report.json").read_text())["final_verdict"]["ranking"] == []
     assert main(args) == 2
     assert (tmp_path / "report.md").read_text() == result
@@ -227,16 +239,27 @@ def test_hypotheses_must_be_distinct_qualified_and_grounded(tmp_path, synthetic_
     findings = [Finding(claim="The foot plants.", verdict="directly_supported",
                         rationale="The cleat touches the ground.", frame_ids=["f001"])]
 
-    def errors(*items):
+    def errors(*items, assessment="supports_leading_hypothesis", rationale="The foot is visible in f001.",
+               needed=()):
         verdict = NativeVerdict(observed_movement="The foot plants.", ranking=list(items),
-                                evidence_sufficiency="supports_leading_hypothesis",
-                                rationale="The leg is visible throughout the step.",
-                                rejected_assumptions=[], unresolved_questions=[], evidence_needed=[])
+                                evidence_sufficiency=assessment, rationale=rationale,
+                                rejected_assumptions=[], unresolved_questions=[], evidence_needed=list(needed))
         review = EvidenceReview(findings=findings, limitations=[], request=None)
         return validate_native_verdict(verdict, library.manifest, review)
 
     first = _hypothesis(frame_ids=["f001"])
     assert not errors(first)
+    missing = ["A wider view would show the next step."]
+    assert not errors(first, assessment="suggestive", needed=missing)
+    assert errors(first, assessment="suggestive")
+    assert errors(first, assessment="inconclusive", needed=[" "])
+    assert not errors(first, assessment="inconclusive", rationale="Both fit the step.", needed=missing)
+    assert errors(assessment="suggestive", needed=missing)
+    for level in ("suggestive", "supports_leading_hypothesis"):
+        assert errors(first, assessment=level, rationale="No citations.", needed=missing)
+        assert errors(first, assessment=level, rationale="See f999.", needed=missing)
+        assert errors({**first, "frame_ids": ["f001", "f002"]}, assessment=level,
+                      rationale="Only f002 favors the first.", needed=missing)
     assert not errors({**first, "name": "Possible left calf tear"})
     assert not errors({**first, "name": "Possible ankle sprain"})
     assert errors(first, {**first, "name": first["name"].upper()})

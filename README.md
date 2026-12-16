@@ -111,10 +111,23 @@ footage distinguishes them. In `native_report.json`, read these fields under `fi
 | --- | --- |
 | `observed_movement` | Summary of visible movement. The per-angle findings link to frames. |
 | `ranking` | Injury hypotheses in order of visual support. An empty list means the model abstained. |
-| `evidence_sufficiency` | `supports_leading_hypothesis` when the views favor one explanation, or `inconclusive` when they cannot distinguish a cause. |
-| `rationale` | Why the available views support that assessment. |
+| `evidence_sufficiency` | How well the footage distinguishes the first possibility from the strongest alternative, including ordinary movement during contact. |
+| `rationale` | A comparison of the explanations and the key frames behind any visual preference. |
+| `evidence_needed` | Missing observations, starting with the one most likely to resolve the uncertainty. |
 
-An inconclusive review can still rank possibilities. Each label starts with “Possible” and
+The native review uses three levels of visual support.
+
+- `supports_leading_hypothesis` means a visible feature clearly favors the first explanation.
+- `suggestive` means a clue gives the first explanation an edge, but a competing explanation
+  still fits or an obstruction limits the comparison.
+- `inconclusive` means no clear visual preference. The report explains why the possibilities
+  are hard to separate. An empty ranking explicitly indicates that none had meaningful support.
+
+Both levels that express a preference require a frame cited in the rationale, the first hypothesis
+and a directly or partially supported finding. Suggestive and inconclusive reviews also need a
+specific missing observation. Rankings and confidence labels alone never determine the level.
+
+Each hypothesis label starts with “Possible” and
 includes the side when visible. Each entry explains support, counterevidence, missing evidence
 and confidence in the visual match. At least one cited frame must also appear in a directly or
 partially supported finding. Confidence describes the match to visible movement, not a clinical

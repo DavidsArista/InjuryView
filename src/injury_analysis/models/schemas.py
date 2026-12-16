@@ -270,11 +270,16 @@ class NativeVerdict(APIModel):
     ranking: list[InjuryHypothesis] = Field(
         description="Injury hypotheses by relative visual support. An empty list means abstention."
     )
-    evidence_sufficiency: Literal["inconclusive", "supports_leading_hypothesis"]
-    rationale: str = Field(min_length=1, description="Explain what the views can distinguish and what remains unclear.")
+    evidence_sufficiency: Literal["inconclusive", "suggestive", "supports_leading_hypothesis"] = Field(
+        description="How well visible features separate the leading hypothesis from competing explanations."
+    )
+    rationale: str = Field(
+        min_length=1,
+        description="Compare the strongest competing explanation. Cite the key fNNN frames for any preference.",
+    )
     rejected_assumptions: list[str]
     unresolved_questions: list[str]
-    evidence_needed: list[str]
+    evidence_needed: list[str] = Field(description="Most useful missing observation first, with what it would resolve.")
 
 
 class JudgeArtifact(JudgeReport):

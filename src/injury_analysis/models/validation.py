@@ -272,8 +272,12 @@ def validate_review(review, shown: FrameManifest, anchors: set[str]) -> list[str
     return errors
 
 
+def mentioned_frame_ids(text: str) -> list[str]:
+    return list(dict.fromkeys(re.findall(r"\b[fr]\d{3,}\b", text)))
+
+
 def _check_text_ids(texts: list[str], allowed: set[str]) -> list[str]:
-    mentioned = set(re.findall(r"\b[fr]\d{3,}\b", " ".join(texts)))
+    mentioned = set(mentioned_frame_ids(" ".join(texts)))
     return [f"Uncited frame references: {sorted(mentioned - allowed)}"] if mentioned - allowed else []
 
 
@@ -314,12 +318,23 @@ def validate_native_verdict(
     findings = review.findings
     if not verdict.ranking and verdict.evidence_sufficiency != "inconclusive":
         errors.append("An empty ranking requires inconclusive evidence.")
+    if verdict.evidence_sufficiency != "supports_leading_hypothesis" and not (
+        verdict.evidence_needed and verdict.evidence_needed[0].strip()
+    ):
+        errors.append("Give the most useful missing observation and what it would resolve in evidence_needed.")
 
     supported = {
         frame_id for finding in findings
         if finding.verdict in (ClaimVerdict.DIRECTLY_SUPPORTED, ClaimVerdict.PARTIALLY_SUPPORTED)
         for frame_id in finding.frame_ids
     }
+    if verdict.ranking and verdict.evidence_sufficiency != "inconclusive":
+        key_frames = set(mentioned_frame_ids(verdict.rationale))
+        if not key_frames.intersection(verdict.ranking[0].frame_ids, supported):
+            errors.append(
+                "Explain the visual preference with a frame ID in the rationale shared by the first hypothesis "
+                "and a supported finding. If there is no distinguishing clue, use inconclusive."
+            )
     known = shown.by_id().keys()
     cited = {frame_id for finding in findings for frame_id in finding.frame_ids}
     prose = _collect(verdict.model_dump(mode="json", exclude={"ranking"}))
