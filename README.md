@@ -51,6 +51,10 @@ python -m injury_analysis analyze \
 
 Mock output is labeled as a fixture. It is not a reading of the pixels.
 
+An inconclusive report opens with the possible explanations, why each came up and what limits confidence.
+Suggestions without a separate final assessment retain their preliminary label. Sections 5 and 8
+include the supporting frames. A visible movement can be clear even when its cause remains unknown.
+
 ## Pro mode
 
 Add `--pro` to `analyze` to use Muse Spark 1.3 for observation and GPT-6.3 Astra for decisions. The original single-provider workflow remains the default. Pro sends images and analysis text to both providers during a live run. It reads `MODEL_API_KEY` (or `MUSE_API_KEY`) and `OPENAI_API_KEY` from the environment or the ignored project `.env`.

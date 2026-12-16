@@ -165,3 +165,59 @@ def test_report_has_required_sections_labels_and_citations():
     assert "mock fixture" in report.lower()
     assert "hamstring" not in report.lower()
     assert "achilles" not in report.lower()
+
+
+def test_inconclusive_summary_preserves_preliminary_reason_and_missing_evidence():
+    metadata, manifest, observer, candidate, blind, judge = _artifacts()
+    proposed = candidate.candidates[0].model_copy(update={
+        "candidate_id": "k002",
+        "category": MechanismCategory.KNEE,
+        "name": "Knee bend",
+        "mechanism_description": "The knee bends.",
+        "weakening_evidence": [],
+        "unsupported_assumptions": [],
+        "distinguishing_evidence_needed": ["A side view of the plant."],
+    })
+    candidate.candidates.append(proposed)
+    summary = render_report(metadata, manifest, observer, candidate, blind, judge).split("## 1.")[0]
+    assert "Inconclusive verdict" in summary
+    assert "Knee bend" in summary and "moderate preliminary confidence" in summary
+    assert "The knee bends." in summary and "A side view of the plant." in summary
+
+
+def test_inconclusive_explains_final_and_omitted_suggestions_separately():
+    from injury_analysis.models.schemas import FinalVerdict, RankedPattern
+
+    metadata, manifest, observer, candidate, blind, judge = _artifacts()
+    for category, name in [(MechanismCategory.KNEE, "Original knee proposal"),
+                           (MechanismCategory.CALF_ACHILLES, "Possible push-off change")]:
+        candidate.candidates.append(candidate.candidates[0].model_copy(update={
+            "candidate_id": name, "category": category, "name": name,
+        }))
+    insufficient = RankedPattern(
+        category=MechanismCategory.INSUFFICIENT, name="Inconclusive", confidence=Confidence.HIGH,
+        support="The feet are obscured.", contrary_evidence="The descent is visible.", frame_ids=["f001"],
+    )
+    knee = RankedPattern(
+        category=MechanismCategory.KNEE, name="Knee flexion", confidence=Confidence.LOW,
+        support="Knees bend during descent.", contrary_evidence="The initiating step is hidden.",
+        frame_ids=["f002"],
+    )
+    judge.final_verdict = FinalVerdict(
+        ranking=[insufficient, knee], rationale="The cause remains unclear.", rejected_assumptions=[],
+        unresolved_questions=[], evidence_needed=["A clear view of both feet."],
+    )
+    summary = render_report(metadata, manifest, observer, candidate, blind, judge).split("## 1.")[0]
+    assert "**Knee** — Knee flexion | low | Knees bend during descent. | The initiating step is hidden." in summary
+    assert "Original knee proposal" not in summary
+    assert "Possible push-off change" in summary and "moderate preliminary confidence" in summary
+    assert "high confidence" not in summary
+    judge.final_verdict.ranking.reverse()
+    judge.ranking_decision = RankingDecision.CHANGE
+    assert "## Inconclusive verdict" not in render_report(metadata, manifest, observer, candidate, blind, judge)
+
+
+def test_inconclusive_summary_does_not_invent_an_alternative():
+    summary = render_report(*_artifacts()).split("## 1.")[0]
+    assert "No specific alternative mechanism was proposed." in summary
+    assert "Possible mechanism |" not in summary

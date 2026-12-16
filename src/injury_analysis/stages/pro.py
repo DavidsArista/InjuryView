@@ -65,8 +65,12 @@ images, including close-ups. Resolve disagreements where possible. Rank distinct
 patterns in descending plausibility. You can reject or replace proposed hypotheses. For every pattern
 include support, contrary evidence or limitations, confidence and frame IDs. Include
 insufficient_visual_evidence exactly once and rank it first whenever the evidence cannot distinguish
-a mechanism. Say which assumptions you rejected, what remains unresolved and what could change the
-conclusion. Do not fill gaps with a preferred outcome."""
+a mechanism. When inconclusive, address every proposed mechanism category once, including weak
+alternatives. For each, use support to explain why it came up and contrary_evidence to identify
+the specific missing view, conflicting observation or other reason confidence is limited. If there
+is no visible support, say so. Keep a description of the movement separate from explanations of
+its cause. Say which assumptions you rejected, what remains unresolved and what could change the
+conclusion. Do not invent alternatives or fill gaps with a preferred outcome."""
 )
 
 

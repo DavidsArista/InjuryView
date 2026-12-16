@@ -87,6 +87,8 @@ Rules:
 - Report timestamp disagreements and body-side disagreements.
 - Report unsupported claims and plausible alternatives the candidate report missed.
 - Decide whether the candidate ranking should be retained, changed, or marked inconclusive.
+- If inconclusive, explain in the ranking rationale why each proposed mechanism was considered
+  and which missing or conflicting observations prevent a confident choice.
 - Check the contact premise behind the ranking against the onset frames on each angle and both observer passes. Flag claims that infer noncontact from an obscured onset or from the player lying alone afterward. Explain in the ranking rationale whether the contact evidence changes the ordering.
 - Agreement matters only when both passes independently describe the same visible evidence.
 - You do not diagnose, and you receive no external ground truth about an injury or its outcome.

@@ -7,6 +7,7 @@ from injury_analysis.models.schemas import (
     JudgeArtifact,
     MechanismCategory,
     ObserverArtifact,
+    RankingDecision,
     SecondLookArtifact,
     StatementKind,
 )
@@ -35,6 +36,7 @@ def render_report(
     offset = metadata.source_offset_s
     sections = [
         _header(observer),
+        *_uncertainty_summary(candidate, judge),
         _metadata_section(metadata, manifest, subject_lines),
         _timeline_section(observer, manifest, offset),
         _observation_section(observer, blind, manifest, offset),
@@ -51,6 +53,89 @@ def render_report(
         _limitations_section(metadata, manifest, observer, blind, judge, stage_frames or {}, second_look),
     ]
     return "\n\n".join(sections).rstrip() + "\n"
+
+
+_PATTERN_LABELS = {
+    MechanismCategory.KNEE: "Knee",
+    MechanismCategory.CALF_ACHILLES: "Calf / Achilles",
+    MechanismCategory.POSTERIOR_THIGH_HAMSTRING: "Hamstring",
+    MechanismCategory.ANKLE_FOOT: "Ankle / foot",
+    MechanismCategory.CRAMP: "Cramp or transient muscle event",
+}
+
+
+def _uncertainty_summary(candidate: CandidateArtifact, judge: JudgeArtifact) -> list[str]:
+    """Explain a non-decision without treating the submitted ranking as the verdict."""
+    verdict = judge.final_verdict
+    leading = verdict.ranking[0] if verdict else candidate.candidates[0]
+    if (
+        judge.ranking_decision != RankingDecision.INCONCLUSIVE
+        and leading.category != MechanismCategory.INSUFFICIENT
+    ):
+        return []
+
+    lines = [
+        "## Inconclusive verdict",
+        "",
+        "The footage does not establish what caused the movement change.",
+        "",
+        verdict.rationale if verdict else judge.ranking_rationale,
+        "",
+    ]
+    assessed = set()
+    rows = []
+    if verdict:
+        for item in verdict.ranking:
+            assessed.add(item.category)
+            if item.category == MechanismCategory.INSUFFICIENT:
+                continue
+            if item.category == MechanismCategory.OTHER:
+                lines.extend([
+                    f"**Movement pattern · {item.confidence.value} confidence** — {item.name}",
+                    item.contrary_evidence,
+                    "",
+                ])
+                continue
+            label = _PATTERN_LABELS.get(item.category, item.name)
+            rows.append((f"**{label}** — {item.name}", item.confidence.value, item.support, item.contrary_evidence))
+
+    if rows:
+        lines.extend([
+            "### Explanations the final judge considered",
+            "",
+            "| Possible mechanism | Confidence | Why it came up | What limits confidence |",
+            "| --- | --- | --- | --- |",
+        ])
+        lines.extend("| " + " | ".join(map(_cell, row)) + " |" for row in rows)
+        lines.append("")
+
+    # Older judges and some saved Pro verdicts don't discuss every proposal.
+    preliminary = [
+        item for item in candidate.candidates
+        if item.category != MechanismCategory.INSUFFICIENT and item.category not in assessed
+    ]
+    if preliminary:
+        lines.extend([
+            "### Preliminary suggestions without a separate final assessment",
+            "",
+            "The confidence and reasoning below come from the preliminary analysis.",
+            "",
+        ])
+        for item in preliminary:
+            support = " ".join(link.note for link in item.supporting_evidence) or item.mechanism_description
+            limits = [link.note for link in item.weakening_evidence] + item.unsupported_assumptions
+            lines.extend([
+                f"**{item.name}** · {item.confidence.value} preliminary confidence",
+                "",
+                f"- Why it came up — {support}",
+            ])
+            if limits:
+                lines.append(f"- What limits confidence — {' '.join(limits)}")
+            lines.extend([f"- Missing evidence — {' '.join(item.distinguishing_evidence_needed)}", ""])
+    if not rows and not preliminary:
+        lines.extend(["No specific alternative mechanism was proposed.", ""])
+    lines.append("See sections 5 and 8 for the frame citations and evidence gaps.")
+    return ["\n".join(lines)]
 
 
 def _header(observer: ObserverArtifact) -> str:
