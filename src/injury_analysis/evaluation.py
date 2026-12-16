@@ -32,7 +32,7 @@ from injury_analysis.models.schemas import (
 )
 from injury_analysis.video.frames import FrameManifest
 
-_FRAME_REFERENCE = re.compile(r"\bf\d{3}\b")
+_FRAME_REFERENCE = re.compile(r"\b[fr]\d{3,}\b")
 
 
 class AngleLabel(APIModel):
@@ -175,7 +175,8 @@ def score_run(run_dir: Path, annotations: AnnotationSet) -> tuple[list[AngleScor
                 label = labels[clip.video_sha256]
                 onset = _onset(report.observations, clip.angle, stage_frames[stage], subject)
                 angle_rows.append(_angle_score(run_dir.name, event, stage, clip, label, onset))
-        leading = candidate.candidates[0].category
+        leading = (judge.final_verdict.ranking[0].category if judge.final_verdict
+                   else candidate.candidates[0].category)
         run_rows.append(
             RunScore(
                 run=run_dir.name,

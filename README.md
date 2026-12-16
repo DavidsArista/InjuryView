@@ -29,7 +29,7 @@ The analyzer is not told a public injury outcome, and it is not given a preferre
 
 - Python 3.11+
 - `ffmpeg` and `ffprobe` on `PATH`
-- An Anthropic API key only if you want a real vision-model run
+- A provider API key for live analysis. Pro uses both Meta and OpenAI. Mock runs need no credentials.
 
 ```bash
 python3 -m venv .venv
@@ -50,6 +50,48 @@ python -m injury_analysis analyze \
 ```
 
 Mock output is labeled as a fixture. It is not a reading of the pixels.
+
+## Pro mode
+
+Add `--pro` to `analyze` to use Muse Spark 1.3 for observation and GPT-6.3 Astra for decisions. The original single-provider workflow remains the default. Pro sends images and analysis text to both providers during a live run. It reads `MODEL_API_KEY` (or `MUSE_API_KEY`) and `OPENAI_API_KEY` from the environment or the ignored project `.env`.
+
+### Offline rehearsal
+
+Run both commands from the project root. Mock mode uses deterministic responses and never makes API calls.
+
+```bash
+.venv/bin/python -m injury_analysis make-fixture --output data/fixtures/synthetic.mp4
+.venv/bin/python -m injury_analysis analyze --pro --mock \
+  --video data/fixtures/synthetic.mp4 --output runs/pro-demo
+```
+
+### Live analysis
+
+This example uses two local angles and incurs API charges. Use a fresh output directory for a new analysis.
+
+```bash
+.venv/bin/python -m injury_analysis analyze --pro \
+  --video data/raw/backview.mov --label back --clip-window 0-11.45 \
+  --video data/raw/fornt.mov --label front --clip-window 0-2.92 \
+  --broad-fps 4 --focused-fps 8 --max-frames 125 \
+  --subject "Quarterback wearing number 8, white jersey and purple pants" \
+  --max-cost-usd 5 --max-investigations 2 --output runs/pro-front-back
+```
+
+1. Two separate Muse conversations receive the broad frames. Neither sees the other pass. Python compares the observations within each angle.
+2. Muse reviews consecutive source frames around a nomination on each angle, with the blind pass as a fallback. Muse receives close-ups and the first timeline when proposing preliminary hypotheses.
+3. Astra on High sees both timelines, the comparison, all broad frames and the close-up images and findings. The preliminary ranking is withheld. Astra may request an additional window around a broad frame ID. Python looks up the source and extracts a bounded sequence on that angle. Each follow-up runs in a fresh High conversation. Set `--max-investigations` to 0, 1 or 2. The default is 2.
+4. A fresh Astra call on XHigh receives the images, reviews and preliminary hypotheses. It can change the order, add alternatives or put insufficient evidence first. Section 8 and the scorer use this final ranking. Each finding is restricted to one angle. Python validates citations and binds times from frame metadata.
+
+Pro fixes the two model versions for cost accounting. `--stage-images` affects the preliminary candidate stage in Pro. Both main Astra calls receive all sampled broad frames. `--review-max-frames` also applies to follow-ups.
+
+### Costs and recovery
+
+The default `--max-cost-usd 5` is an estimated limit per invocation. It cannot guarantee an invoice cap. Before a generation the router reserves for that call and the output allowances of remaining mandatory decisions. It estimates Muse input from bytes and image count. It uses the OpenAI input token count endpoint for Astra, which also receives the request images. The router uses [Meta standard prices](https://dev.meta.ai/docs/pricing-rate-limits) and conservatively charges Astra inputs at the [30-minute cache-write rate](https://developers.openai.com/api/docs/models/gpt-6.3-astra), including the long-context tier. Each paid attempt counts. Schema and evidence failures get one retry within budget. Transport failures, absent usage or insufficient budget stop the run. Check `usage.jsonl` and `invocations.jsonl` for estimates. Check provider billing for actual charges.
+
+Once Muse finishes, `pro_evidence.json` records the settings and file hashes. To rerun just the decisions, repeat the same command with `--judges-only`. Keep the same output directory, files, subjects, sampling and mock setting. The limits can change. This starts a new invocation with a new budget and skips all Muse calls. A missing or mismatched checkpoint stops the run. Earlier Pro decision text and logs move under `prior_decisions/`. Keep a separate run directory to preserve all original media.
+
+The review log is `evidence_reviews.json`, the combined frame index is `decision_manifest.json`, and the final structured result is `judge_report.json` under `final_verdict`. The candidate report remains available for comparison.
 
 ## Run the reference clip
 
@@ -82,13 +124,13 @@ python -m injury_analysis analyze \
   --focus-end END
 ```
 
-`--resume` reuses frames already extracted in the output directory only when the sampling settings match and each video has the same content hash (sha256) as when the frames were extracted. A different or re-exported video is refused, not silently reused. The saved observer report is reused only when its request fingerprint matches exactly: the same frames, prompt, subject lines, provider, and model. Otherwise the observer runs again. For example, mock output is never reused in a real run. The candidate, blind, and judge stages always run again. Runs made before fingerprints existed cannot be resumed.
+`--resume` reuses frames already extracted in the output directory only when the sampling settings match and each video has the same content hash (sha256) as when the frames were extracted. A different or re-exported video is refused, not silently reused. The saved observer report is reused only when its request fingerprint matches exactly: the same frames, prompt, subject lines, provider, and model. Otherwise the observer runs again. For example, mock output is never reused in a real run. With ordinary `--resume`, the candidate, blind, and judge stages run again. Runs made before fingerprints existed cannot be resumed.
 
 `--stage-images cited` (the default) sends the candidate and judge stages only the frames that earlier passes cited: the observer's frames for the candidate, and the frames cited by either observer pass or the candidate report for the judge. Each stage's prompt lists only the frames it sees, and a citation of any other frame is rejected. When those frames do not fit as individual images, new contact sheets are built from them in `stage_sheets/`. Both observer passes always see every frame. `--stage-images all` sends every frame to every stage, for comparison. The report's limitations section says how many frames each stage saw.
 
 `--source-offset SECONDS` prints an upstream source time next to each clip-relative time. Analysis stages still see clip-relative times only.
 
-`--second-look` adds a full-resolution pass after the observer. The observer nominates one moment per angle (a step, foot plant, or push-off at or just before the first movement change) and, when it can, a box around the followed player's hips to feet. For each angle the pipeline extracts every source frame from 0.6 s before to 0.3 s after the nominated frames, crops the box at source resolution (padded widely to the sides and below, toward the feet), and asks a fresh conversation to describe the window frame by frame. That conversation gets the window's frames, three outlined full frames for identity and contact context, and the subject line. It does not get the observer's text. An angle with no nominated window falls back to the observer's earliest onset. `--review-max-frames` (default 36) caps a window; over the cap it keeps a consecutive block with the nominated frame and most of the frames before it. In this version the second look is saved and reported, but the candidate ranking and judge do not use it, so a run with the flag can be compared directly with the observer passes from the same run.
+`--second-look` adds a full-resolution pass after the observer. The observer nominates one moment per angle (a step, foot plant, or push-off at or just before the first movement change) and, when it can, a box around the followed player's hips to feet. For each angle the pipeline extracts every source frame from 0.6 s before to 0.3 s after the nominated frames, crops the box at source resolution (padded widely to the sides and below, toward the feet), and asks a fresh conversation to describe the window frame by frame. That conversation gets the window's frames, three outlined full frames for identity and contact context, and the subject line. It does not get the observer's text. An angle with no nominated window falls back to the observer's earliest onset. `--review-max-frames` (default 36) caps a window; over the cap it keeps a consecutive block with the nominated frame and most of the frames before it. Outside Pro mode the second look is saved and reported, but the candidate ranking and judge do not use it, so a run with the flag can be compared directly with the observer passes from the same run.
 
 Useful flags: `--broad-fps`, `--focused-fps`, `--focus-start`, `--focus-end`, `--subject`, `--model`, `--mock`, `--resume`, `--max-duration`, `--max-frames`.
 

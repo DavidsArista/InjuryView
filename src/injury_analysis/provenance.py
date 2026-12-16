@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from injury_analysis.models.model_adapter import ModelRequest
+from injury_analysis.models.model_adapter import ModelRequest, render_prompt_log
 
 
 def file_sha256(path: Path) -> str:
@@ -34,3 +34,15 @@ def request_fingerprint(request: ModelRequest, producer: str, model_name: str) -
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(encoded).hexdigest()
+
+
+def write_prompts(output_dir: Path, requests: list[ModelRequest], name: str | None = None) -> None:
+    prompt_dir = output_dir / "prompts"
+    prompt_dir.mkdir(parents=True, exist_ok=True)
+    stage = name or requests[0].stage
+    # Drop logs from an earlier invocation so every file matches the saved artifact.
+    for stale in [prompt_dir / f"{stage}.txt", *prompt_dir.glob(f"{stage}_retry*.txt")]:
+        stale.unlink(missing_ok=True)
+    for index, request in enumerate(requests):
+        suffix = "" if index == 0 else f"_retry{index}"
+        (prompt_dir / f"{stage}{suffix}.txt").write_text(render_prompt_log(request))

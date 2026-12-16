@@ -7,6 +7,9 @@ from injury_analysis.constants import (
     STAGE_BLIND,
     STAGE_CANDIDATE,
     STAGE_JUDGE,
+    STAGE_EVIDENCE,
+    STAGE_INVESTIGATE,
+    STAGE_FINAL,
     STAGE_OBSERVER,
     STAGE_SECOND_LOOK,
 )
@@ -42,6 +45,12 @@ def assert_safe_prompt(stage: str, system: str, user_text: str, video_name: str)
     elif stage == STAGE_CANDIDATE:
         _require_blocks(stage, user_text, (OBSERVER_BLOCK,))
         _reject_blocks(stage, user_text, (CANDIDATE_BLOCK, BLIND_BLOCK))
+    elif stage in (STAGE_EVIDENCE, STAGE_INVESTIGATE):
+        _reject_blocks(stage, user_text, (CANDIDATE_BLOCK,))
+        if stage == STAGE_EVIDENCE:
+            _require_blocks(stage, user_text, (OBSERVER_BLOCK, BLIND_BLOCK))
+    elif stage == STAGE_FINAL:
+        _require_blocks(stage, user_text, (OBSERVER_BLOCK, BLIND_BLOCK, CANDIDATE_BLOCK, "evidence_reviews"))
     elif stage == STAGE_JUDGE:
         _require_blocks(stage, user_text, (OBSERVER_BLOCK, CANDIDATE_BLOCK, BLIND_BLOCK))
     else:

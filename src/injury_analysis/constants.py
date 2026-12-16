@@ -10,6 +10,11 @@ DEFAULT_MUSE_MODEL = "muse-spark-1.3"
 MUSE_BASE_URL = "https://api.meta.ai/v1"
 TIMESTAMP_AUTHORITY = "video_presentation_timestamp"
 
+ASTRA_MODEL = "gpt-6.3-astra"
+STAGE_EVIDENCE = "evidence_judge"
+STAGE_INVESTIGATE = "investigation"
+STAGE_FINAL = "final_verdict"
+
 STAGE_OBSERVER = "observer"
 STAGE_CANDIDATE = "candidate"
 STAGE_BLIND = "blind_reanalysis"

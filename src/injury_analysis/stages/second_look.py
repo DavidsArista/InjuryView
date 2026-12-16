@@ -7,7 +7,7 @@ conversation to describe the window frame by frame.
 
 The request carries only the window's frames and the subject line. It never sees the broad
 observer's text, so its reading is independent of the pass that chose the window. Its output is
-saved and reported, and in this version it does not feed the candidate ranking or the judge.
+saved and reported. Pro mode also sends this evidence to the candidate and decision stages.
 """
 
 from __future__ import annotations
@@ -188,6 +188,7 @@ def run_second_look(
     model_name: str,
     subjects: list[str] | None = None,
     max_frames: int = 36,
+    blind: ObserverReport | None = None,
 ) -> tuple[SecondLookArtifact, FrameManifest, list[list[ModelRequest]]]:
     shutil.rmtree(output_dir / DIRECTORY, ignore_errors=True)
     (output_dir / DIRECTORY / "frames").mkdir(parents=True, exist_ok=True)
@@ -197,6 +198,15 @@ def run_second_look(
         {angle: source.bounds for angle, source in sources.items()},
         subject=(subjects or [None])[0],
     )
+    if blind is not None:
+        # A missed angle in pass one should not prevent full-resolution review.
+        alternate, _ = plan_windows(blind, manifest, {a: s.bounds for a, s in sources.items()},
+                                    subject=(subjects or [None])[0])
+        covered = {plan.clip_id for plan in plans}
+        plans.extend(plan for plan in alternate if plan.clip_id not in covered)
+        skipped = [note for note in skipped if not any(
+            note.startswith(f"{p.clip_id or 'clip'}:") for p in plans
+        )]
     all_frames: list[FrameRecord] = []
     windows: list[SecondLookWindow] = []
     request_logs: list[list[ModelRequest]] = []
@@ -210,7 +220,10 @@ def run_second_look(
         next_number += len(records)
         all_frames.extend(records)
         crop_box = padded_box(plan.box)
-        window_manifest = _window_manifest(manifest, records, plan, crop_box, output_dir)
+        window_manifest = _window_manifest(
+            manifest, records, plan, crop_box, output_dir,
+            sheet_prefix=f"review_{records[0].frame_id}" if blind is not None else None,
+        )
         request = build_second_look_request(
             window_manifest,
             output_dir,
@@ -414,6 +427,7 @@ def _window_manifest(
     plan: WindowPlan,
     crop_box: LowerBodyBox | None,
     output_dir: Path,
+    sheet_prefix: str | None = None,
 ) -> FrameManifest:
     label = _slug(plan.clip_id or "clip")
     sheets = build_crop_sheets(
@@ -421,7 +435,7 @@ def _window_manifest(
         output_dir,
         crop_box,
         directory=f"{DIRECTORY}/sheets",
-        sheet_prefix=f"{label}_crop",
+        sheet_prefix=sheet_prefix or f"{label}_crop",
     )
     return FrameManifest(
         broad_fps=manifest.broad_fps,
@@ -450,3 +464,21 @@ def _normalize(text: str) -> str:
 
 def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_") or "clip"
+
+
+def investigation_window(
+    anchor: FrameRecord, source: ClipSource, manifest: FrameManifest, output_dir: Path,
+    box: LowerBodyBox | None, reason: str, max_frames: int, start_number: int,
+) -> tuple[FrameManifest, list[ImagePayload]]:
+    """Only a verified anchor determines the source file, angle and time of a follow-up."""
+    start, end = source.bounds
+    plan = WindowPlan(
+        anchor.clip_id, "investigation", anchor.frame_id, anchor.time_s,
+        max(start, anchor.time_s - LEAD_S), min(end, anchor.time_s + TAIL_S), box, reason,
+    )
+    chosen, _ = select_window_frames(source.probed, plan.start_s, plan.end_s, anchor.time_s, max_frames)
+    records = _extract(source, chosen, output_dir, anchor.clip_id, start_number)
+    crop = padded_box(box)
+    window = _window_manifest(manifest, records, plan, crop, output_dir,
+                              sheet_prefix=f"investigate_{anchor.frame_id}")
+    return window, _images(window, output_dir, plan, crop)

@@ -16,6 +16,8 @@ class PassComparison:
     only_in_first: list[str]
     only_in_second: list[str]
     tentative_pairs: list[str]
+    contact_differences: list[str]
+    onset_differences: list[str]
 
 
 def compare_observations(
@@ -31,6 +33,8 @@ def compare_observations(
     disagreements: list[str] = []
     only_first: list[str] = []
     tentative: list[str] = []
+    contacts: list[str] = []
+    onsets: list[str] = []
     used_second: set[int] = set()
     for left in first.observations:
         partner_index = _partner_index(left, second.observations, used_second, manifest)
@@ -45,6 +49,12 @@ def compare_observations(
                 f"{left.observation_id} ({left.player}) paired with {right.observation_id} "
                 f"({right.player}) on {_angle_label(left, manifest)}; one pass did not name the player."
             )
+        pair = (f"{_angle_label(left, manifest)}, {left.phase.value}, "
+                f"first {left.observation_id} vs blind {right.observation_id}")
+        if left.contact_status != right.contact_status:
+            contacts.append(f"{pair} — {left.contact_status.value} vs {right.contact_status.value}")
+        if left.phase.value == "onset" and left.start_time_s != right.start_time_s:
+            onsets.append(f"{pair} — {left.start_time_s:.3f}s vs {right.start_time_s:.3f}s")
         if left.body_side in _SIDED and right.body_side in _SIDED and left.body_side != right.body_side:
             disagreements.append(
                 f"{left.observation_id} says {left.body_side.value} and {right.observation_id} "
@@ -64,6 +74,8 @@ def compare_observations(
         only_in_first=only_first,
         only_in_second=only_second,
         tentative_pairs=tentative,
+        contact_differences=contacts,
+        onset_differences=onsets,
     )
 
 

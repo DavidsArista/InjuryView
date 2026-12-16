@@ -26,8 +26,11 @@ def render_report(
     stage_frames: dict[str, int] | None = None,
     second_look: SecondLookArtifact | None = None,
     review_manifest: FrameManifest | None = None,
+    decision_manifest: FrameManifest | None = None,
 ) -> str:
     subject_lines = subjects or []
+    cited = decision_manifest or manifest
+    pro = judge.final_verdict is not None
     comparison = compare_observations(observer, blind, manifest)
     offset = metadata.source_offset_s
     sections = [
@@ -36,15 +39,15 @@ def render_report(
         _timeline_section(observer, manifest, offset),
         _observation_section(observer, blind, manifest, offset),
         *(
-            [_second_look_section(second_look, review_manifest, manifest, offset)]
+            [_second_look_section(second_look, review_manifest, manifest, offset, pro)]
             if second_look is not None and review_manifest is not None
             else []
         ),
-        _candidate_section(candidate, manifest, offset),
-        _evidence_section(candidate, manifest, offset),
-        _review_section(comparison, judge, manifest, offset, subject_lines),
+        _candidate_section(candidate, cited, offset, pro),
+        _evidence_section(candidate, cited, offset),
+        _review_section(comparison, judge, cited, offset, subject_lines),
         _disputed_section(judge),
-        _conclusion_section(candidate, judge, manifest, offset),
+        _conclusion_section(candidate, judge, cited, offset),
         _limitations_section(metadata, manifest, observer, blind, judge, stage_frames or {}, second_look),
     ]
     return "\n\n".join(sections).rstrip() + "\n"
@@ -174,6 +177,7 @@ def _second_look_section(
     review_manifest: FrameManifest,
     manifest: FrameManifest,
     offset: float | None,
+    pro: bool,
 ) -> str:
     lines = [
         "## 3b. Full-resolution second look",
@@ -182,12 +186,13 @@ def _second_look_section(
         "",
         "Each window is every source frame around one moment on one angle, read in a fresh conversation "
         "that saw only those frames and the subject line, not the observer's report. "
-        "These findings are not used by the candidate ranking or the judge in this version.",
+        + ("The candidate and both Pro decision stages received the close-up observations and images."
+           if pro else "These findings are not used by the candidate ranking or the judge in this version."),
         "",
     ]
     if not artifact.windows:
         lines.append("- No window was reviewed.")
-    for window in artifact.windows:
+    for index, window in enumerate(artifact.windows, 1):
         angle = window.clip_id or "clip"
         crop = (
             "whole frames"
@@ -211,10 +216,11 @@ def _second_look_section(
         lines.append(window.report.summary)
         lines.append("")
         for observation in window.report.observations:
+            obs_id = f"review{index}_{observation.observation_id}" if pro else observation.observation_id
             citations = _cite(observation.supporting_frame_ids, review_manifest, offset)
             limitations = "; ".join(item.rstrip(".") for item in observation.visibility_limitations) or "none recorded"
             lines.append(
-                f"- `{observation.observation_id}` {_kind(observation.statement_kind)} "
+                f"- `{obs_id}` {_kind(observation.statement_kind)} "
                 f"{_span(observation.start_time_s, observation.end_time_s, offset)} "
                 f"phase `{observation.phase.value}`, {observation.player}, "
                 f"{observation.body_region} ({observation.body_side.value}). "
@@ -233,9 +239,9 @@ def _second_look_section(
     return "\n".join(lines).rstrip()
 
 
-def _candidate_section(candidate: CandidateArtifact, manifest: FrameManifest, offset: float | None) -> str:
+def _candidate_section(candidate: CandidateArtifact, manifest: FrameManifest, offset: float | None, pro: bool) -> str:
     lines = [
-        "## 4. Possible injury mechanisms",
+        "## 4. Preliminary hypotheses (see section 8 for the verdict)" if pro else "## 4. Possible injury mechanisms",
         "",
         "INFERRED. These are visible-mechanism hypotheses. They are not a diagnosis.",
         "",
@@ -318,6 +324,9 @@ def _review_section(
         "",
     ]
     lines.extend(_bullets("Body-side disagreements", comparison.body_side_disagreements))
+    if judge.final_verdict:
+        lines.extend(_bullets("Contact differences", comparison.contact_differences))
+        lines.extend(_bullets("Onset differences", comparison.onset_differences))
     lines.extend(_bullets("Only in the first pass", comparison.only_in_first))
     lines.extend(_bullets("Only in the second pass", comparison.only_in_second))
     lines.extend(_bullets("Tentative pairs (one pass did not name the player)", comparison.tentative_pairs))
@@ -330,12 +339,16 @@ def _review_section(
     lines.append("")
     lines.append(judge.ranking_rationale)
     lines.append("")
-    lines.extend(_bullets("Reproduced by both passes, according to the judge", judge.reproduced_by_both_passes))
-    lines.extend(_bullets("Judge: only in the first pass", judge.only_in_first_pass))
-    lines.extend(_bullets("Judge: only in the second pass", judge.only_in_second_pass))
-    lines.extend(_bullets("Timestamp disagreements", judge.timestamp_disagreements))
-    lines.extend(_bullets("Body-side disagreements", judge.body_side_disagreements))
-    lines.extend(_bullets("Missing plausible alternatives", judge.missing_plausible_alternatives))
+    if judge.final_verdict:
+        lines.append("The evidence reviewer assessed the images before seeing the proposed ranking.")
+        lines.append("")
+    else:
+        lines.extend(_bullets("Reproduced by both passes, according to the judge", judge.reproduced_by_both_passes))
+        lines.extend(_bullets("Judge: only in the first pass", judge.only_in_first_pass))
+        lines.extend(_bullets("Judge: only in the second pass", judge.only_in_second_pass))
+        lines.extend(_bullets("Timestamp disagreements", judge.timestamp_disagreements))
+        lines.extend(_bullets("Body-side disagreements", judge.body_side_disagreements))
+        lines.extend(_bullets("Missing plausible alternatives", judge.missing_plausible_alternatives))
     lines.append("Claim classifications:")
     lines.append("")
     for claim in judge.claim_assessments:
@@ -370,6 +383,22 @@ def _disputed_section(judge: JudgeArtifact) -> str:
 
 
 def _conclusion_section(candidate: CandidateArtifact, judge: JudgeArtifact, manifest: FrameManifest, offset: float | None) -> str:
+    if judge.final_verdict is not None:
+        verdict = judge.final_verdict
+        lines = ["## 8. Final verdict", "", f"INFERRED. {judge.model_name} · {judge.ranking_decision.value}",
+                 "", verdict.rationale, ""]
+        for index, item in enumerate(verdict.ranking, 1):
+            lines.extend([
+                f"{index}. **{item.name}** (`{item.category.value}`, {item.confidence.value} confidence)",
+                f"   - Support — {item.support}",
+                f"   - Contrary evidence or limitations — {item.contrary_evidence}",
+                f"   - Frames — {_cite(item.frame_ids, manifest, offset)}",
+                "",
+            ])
+        lines.extend(_bullets("Unresolved questions", verdict.unresolved_questions))
+        lines.extend(_bullets("What could change this conclusion", verdict.evidence_needed))
+        lines.extend([DISCLAIMER, "", "EXTERNAL GROUND TRUTH: none supplied."])
+        return "\n".join(lines)
     leading = candidate.candidates[0]
     decision = {
         "retain": "The judge would retain the candidate ranking.",

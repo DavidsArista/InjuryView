@@ -4,7 +4,7 @@ import os
 import re
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from injury_analysis.constants import DEFAULT_MODEL, DEFAULT_MUSE_MODEL, DEFAULT_OPENAI_MODEL
 from injury_analysis.errors import InjuryAnalysisError
@@ -61,9 +61,25 @@ class RunConfig(BaseModel):
     clips: list[ClipSpec] = []
     second_look: bool = False
     review_max_frames: int = 36
+    pro: bool = False
+    judges_only: bool = False
+    max_cost_usd: float = Field(default=5.0, gt=0, allow_inf_nan=False)
+    max_investigations: int = Field(default=2, ge=0, le=2)
 
     @model_validator(mode="after")
     def _check(self) -> "RunConfig":
+        if self.judges_only and not self.pro:
+            raise ValueError("--judges-only requires --pro")
+        if self.pro:
+            if "provider" in self.model_fields_set and self.provider != "muse":
+                raise ValueError("Pro uses Muse for observations and Astra for decisions")
+            if "model_name" in self.model_fields_set and self.model_name != DEFAULT_MUSE_MODEL:
+                raise ValueError(f"Pro requires {DEFAULT_MUSE_MODEL} for cost tracking")
+            self.provider = "muse"
+            self.model_name = DEFAULT_MUSE_MODEL
+            self.second_look = True
+            if self.judges_only:
+                self.resume = True
         if self.broad_fps <= 0 or self.focused_fps <= 0:
             raise ValueError("Sampling rates must be positive")
         if (self.focus_start_s is None) ^ (self.focus_end_s is None):

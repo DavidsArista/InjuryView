@@ -18,9 +18,7 @@ from injury_analysis.models.openai_adapter import OpenAIAdapter
 from injury_analysis.models.mock_adapter import MockModelAdapter
 from injury_analysis.models.model_adapter import (
     ModelAdapter,
-    ModelRequest,
     UsageRecorder,
-    render_prompt_log,
 )
 from injury_analysis.models.schemas import (
     CandidateArtifact,
@@ -32,9 +30,11 @@ from injury_analysis.models.schemas import (
     SecondLookArtifact,
 )
 from injury_analysis.models.validation import validate_observer
-from injury_analysis.provenance import file_sha256, request_fingerprint
+from injury_analysis.provenance import file_sha256, request_fingerprint, write_prompts
 from injury_analysis.stages.blind_reanalysis import run_blind_reanalysis
 from injury_analysis.stages.candidate_analyzer import run_candidate_analyzer
+from injury_analysis.stages.checkpoint import archive_decision, load_checkpoint, save_checkpoint
+from injury_analysis.stages.pro import run_pro_judges, with_closeups
 from injury_analysis.stages.judge import run_judge
 from injury_analysis.stages.observer import build_observer_request, run_observer
 from injury_analysis.stages.materials import stage_manifest
@@ -61,6 +61,7 @@ def run_pipeline(config: RunConfig, adapter: ModelAdapter | None = None) -> Pipe
             raise InjuryAnalysisError(f"Video file does not exist: {path}")
     output_dir = config.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
+    review_images = load_checkpoint(config) if config.judges_only else []
     stages: dict[str, str] = {}
     recorder: UsageRecorder | None = None
     started = time.perf_counter()
@@ -88,6 +89,12 @@ def run_pipeline(config: RunConfig, adapter: ModelAdapter | None = None) -> Pipe
         video_name = "\n".join(path.name for path in video_paths)
 
         reused_observer = _reuse_observer(config, metadata, manifest, producer, model_name)
+        if reused_observer is None and config.judges_only:
+            raise InjuryAnalysisError("Observer fingerprint changed. Rebuild Pro evidence.")
+        if config.pro and (output_dir / "pro_evidence.json").is_file():
+            archive_decision(output_dir)
+        if not config.judges_only:
+            (output_dir / "pro_evidence.json").unlink(missing_ok=True)
         if reused_observer is None:
             logger.info("Running observer")
             observer, observer_notes, observer_requests = run_observer(
@@ -99,7 +106,7 @@ def run_pipeline(config: RunConfig, adapter: ModelAdapter | None = None) -> Pipe
                 max_individual_images=config.max_individual_images,
                 subjects=config.subjects,
             )
-            _write_prompts(output_dir, observer_requests)
+            write_prompts(output_dir, observer_requests)
             observer_artifact = _stamp_observer(
                 observer,
                 observer_notes,
@@ -115,101 +122,124 @@ def run_pipeline(config: RunConfig, adapter: ModelAdapter | None = None) -> Pipe
 
         second_look: SecondLookArtifact | None = None
         review_manifest: FrameManifest | None = None
-        if config.second_look:
-            logger.info("Running full-resolution second look")
-            second_look, review_manifest, second_requests = run_second_look(
-                recorder,
-                manifest,
-                observer,
-                output_dir,
-                probe_clip_sources(manifest, _videos_by_angle(config), config.max_duration_s),
-                video_name=video_name,
-                producer=producer,
-                model_name=model_name,
-                subjects=config.subjects,
-                max_frames=config.review_max_frames,
-            )
-            for window, requests in zip(second_look.windows, second_requests, strict=True):
-                _write_prompts(output_dir, requests, name=f"second_look_{_slug(window.clip_id or 'clip')}")
-            _write_model(output_dir / "second_look" / "review_manifest.json", review_manifest)
-            _write_model(output_dir / "second_look.json", second_look)
-            stages["second_look"] = "ran"
-        else:
-            # A run without the flag must not leave an earlier second look looking current.
-            (output_dir / "second_look.json").unlink(missing_ok=True)
-
-        logger.info("Running candidate analysis")
+        sources = (probe_clip_sources(manifest, _videos_by_angle(config), config.max_duration_s)
+                   if config.second_look else {})
         candidate_manifest = _stage_manifest(config, manifest, "candidate", _observation_frames(observer))
-        candidate, candidate_requests = run_candidate_analyzer(
-            recorder,
-            metadata,
-            candidate_manifest,
-            observer,
-            output_dir,
-            video_name=video_name,
-            max_individual_images=config.max_individual_images,
-            subjects=config.subjects,
-        )
-        _write_prompts(output_dir, candidate_requests)
-        candidate_artifact = _stamp_candidate(
-            candidate,
-            producer,
-            model_name,
-            request_fingerprint(candidate_requests[0], producer, model_name),
-        )
-        _write_model(output_dir / "candidate_report.json", candidate_artifact)
-        stages["candidate"] = "ran"
+        if config.judges_only:
+            blind_artifact = ObserverArtifact.model_validate_json((output_dir / "blind_reanalysis.json").read_text())
+            blind = ObserverReport.model_validate(blind_artifact.model_dump(include=set(ObserverReport.model_fields)))
+            candidate_artifact = CandidateArtifact.model_validate_json((output_dir / "candidate_report.json").read_text())
+            candidate = CandidateReport.model_validate(
+                candidate_artifact.model_dump(include=set(CandidateReport.model_fields))
+            )
+            second_look = SecondLookArtifact.model_validate_json((output_dir / "second_look.json").read_text())
+            review_manifest = FrameManifest.model_validate_json(
+                (output_dir / "second_look" / "review_manifest.json").read_text()
+            )
+            stages.update(blind_reanalysis="reused", second_look="reused", candidate="reused")
+        else:
+            if config.pro:
+                blind, blind_artifact = _blind_pass(
+                    config, recorder, metadata, manifest, video_name, producer, model_name, stages,
+                )
+            if config.second_look:
+                logger.info("Running full-resolution second look")
+                second_look, review_manifest, second_requests = run_second_look(
+                    recorder,
+                    manifest,
+                    observer,
+                    output_dir,
+                    sources,
+                    blind=blind if config.pro else None,
+                    video_name=video_name,
+                    producer=producer,
+                    model_name=model_name,
+                    subjects=config.subjects,
+                    max_frames=config.review_max_frames,
+                )
+                if config.pro:
+                    review_images = [image for attempts in second_requests for image in attempts[0].images]
+                for window, requests in zip(second_look.windows, second_requests, strict=True):
+                    name = _slug(window.clip_id or "clip")
+                    if config.pro:
+                        name += "_" + window.frame_ids[0]
+                    write_prompts(output_dir, requests, name=f"second_look_{name}")
+                _write_model(output_dir / "second_look" / "review_manifest.json", review_manifest)
+                _write_model(output_dir / "second_look.json", second_look)
+                stages["second_look"] = "ran"
+            else:
+                # A run without the flag must not leave an earlier second look looking current.
+                (output_dir / "second_look.json").unlink(missing_ok=True)
 
-        logger.info("Running blind reanalysis")
-        blind, blind_notes, blind_requests = run_blind_reanalysis(
-            recorder,
-            metadata,
-            manifest,
-            output_dir,
-            video_name=video_name,
-            max_individual_images=config.max_individual_images,
-            subjects=config.subjects,
-        )
-        _write_prompts(output_dir, blind_requests)
-        blind_artifact = _stamp_observer(
-            blind,
-            blind_notes,
-            producer,
-            model_name,
-            request_fingerprint(blind_requests[0], producer, model_name),
-        )
-        _write_model(output_dir / "blind_reanalysis.json", blind_artifact)
-        stages["blind_reanalysis"] = "ran"
+            logger.info("Running candidate analysis")
+            candidate, candidate_requests = run_candidate_analyzer(
+                recorder,
+                metadata,
+                candidate_manifest,
+                with_closeups(observer, second_look) if config.pro else observer,
+                output_dir,
+                video_name=video_name,
+                review_images=review_images,
+                review_manifest=review_manifest if config.pro else None,
+                max_individual_images=config.max_individual_images,
+                subjects=config.subjects,
+            )
+            write_prompts(output_dir, candidate_requests)
+            candidate_artifact = _stamp_candidate(
+                candidate,
+                producer,
+                model_name,
+                request_fingerprint(candidate_requests[0], producer, model_name),
+            )
+            _write_model(output_dir / "candidate_report.json", candidate_artifact)
+            stages["candidate"] = "ran"
 
-        logger.info("Running judge")
-        judge_manifest = _stage_manifest(
-            config,
-            manifest,
-            "judge",
-            _observation_frames(observer) | _observation_frames(blind) | _candidate_frames(candidate),
-        )
-        judge, judge_notes, judge_requests = run_judge(
-            recorder,
-            metadata,
-            judge_manifest,
-            observer,
-            candidate,
-            blind,
-            output_dir,
-            video_name=video_name,
-            max_individual_images=config.max_individual_images,
-            subjects=config.subjects,
-        )
-        _write_prompts(output_dir, judge_requests)
-        judge_artifact = _stamp_judge(
-            judge,
-            judge_notes,
-            producer,
-            model_name,
-            request_fingerprint(judge_requests[0], producer, model_name),
-        )
+            if config.pro:
+                save_checkpoint(config, manifest, review_images)
+            else:
+                blind, blind_artifact = _blind_pass(
+                    config, recorder, metadata, manifest, video_name, producer, model_name, stages,
+                )
+
+        decision_manifest = manifest
+        if config.pro:
+            judge_manifest = manifest
+            judge_artifact, decision_manifest = run_pro_judges(
+                recorder, config, metadata, manifest, observer, blind, candidate,
+                second_look, review_manifest, review_images, sources, video_name, stages,
+                mock=producer == "mock",
+            )
+        else:
+            logger.info("Running judge")
+            judge_manifest = _stage_manifest(
+                config,
+                manifest,
+                "judge",
+                _observation_frames(observer) | _observation_frames(blind) | _candidate_frames(candidate),
+            )
+            judge, judge_notes, judge_requests = run_judge(
+                recorder,
+                metadata,
+                judge_manifest,
+                observer,
+                candidate,
+                blind,
+                output_dir,
+                video_name=video_name,
+                max_individual_images=config.max_individual_images,
+                subjects=config.subjects,
+            )
+            write_prompts(output_dir, judge_requests)
+            judge_artifact = _stamp_judge(
+                judge,
+                judge_notes,
+                producer,
+                model_name,
+                request_fingerprint(judge_requests[0], producer, model_name),
+            )
         _write_model(output_dir / "judge_report.json", judge_artifact)
-        stages["judge"] = "ran"
+        if not config.pro:
+            stages["judge"] = "ran"
 
         report = render_report(
             metadata,
@@ -225,6 +255,7 @@ def run_pipeline(config: RunConfig, adapter: ModelAdapter | None = None) -> Pipe
             },
             second_look=second_look,
             review_manifest=review_manifest,
+            decision_manifest=decision_manifest,
         )
         report_path = output_dir / "report.md"
         report_path.write_text(report)
@@ -249,9 +280,39 @@ def run_pipeline(config: RunConfig, adapter: ModelAdapter | None = None) -> Pipe
         raise
 
 
+def _blind_pass(config, recorder, metadata, manifest, video_name, producer, model_name, stages):
+    output_dir = config.output_dir
+    logger.info("Running blind reanalysis")
+    blind, blind_notes, blind_requests = run_blind_reanalysis(
+        recorder,
+        metadata,
+        manifest,
+        output_dir,
+        video_name=video_name,
+        max_individual_images=config.max_individual_images,
+        subjects=config.subjects,
+    )
+    write_prompts(output_dir, blind_requests)
+    blind_artifact = _stamp_observer(
+        blind,
+        blind_notes,
+        producer,
+        model_name,
+        request_fingerprint(blind_requests[0], producer, model_name),
+    )
+    _write_model(output_dir / "blind_reanalysis.json", blind_artifact)
+    stages["blind_reanalysis"] = "ran"
+    return blind, blind_artifact
+
+
 def build_adapter(config: RunConfig) -> ModelAdapter:
     if config.mock:
         return MockModelAdapter()
+    if config.pro:
+        from injury_analysis.models.pro import ProRouter
+
+        load_project_env()
+        return ProRouter.from_env(config.max_cost_usd, config.judges_only)
     load_project_env()
     if config.provider == "openai":
         api_key = os.environ.get("OPENAI_API_KEY")
@@ -598,18 +659,6 @@ def _stamp_judge(
     )
 
 
-def _write_prompts(output_dir: Path, requests: list[ModelRequest], name: str | None = None) -> None:
-    prompt_dir = output_dir / "prompts"
-    prompt_dir.mkdir(parents=True, exist_ok=True)
-    stage = name or requests[0].stage
-    # Drop logs from an earlier invocation so every file matches the saved artifact.
-    for stale in [prompt_dir / f"{stage}.txt", *prompt_dir.glob(f"{stage}_retry*.txt")]:
-        stale.unlink(missing_ok=True)
-    for index, request in enumerate(requests):
-        suffix = "" if index == 0 else f"_retry{index}"
-        (prompt_dir / f"{stage}{suffix}.txt").write_text(render_prompt_log(request))
-
-
 def _videos_by_angle(config: RunConfig) -> dict[str, Path]:
     if config.clips:
         return {clip.label: clip.video_path for clip in config.clips}
@@ -681,7 +730,9 @@ def _usage_totals(recorder: UsageRecorder | None, started: float) -> dict:
         return sum(values)
 
     return {
-        "model_calls": len(rows),
+        "model_calls": sum(row.get("generation_started", True) for row in rows),
+        "estimated_cost_usd": round(sum(row.get("estimated_cost_usd", 0) for row in rows), 8)
+        if rows and all("estimated_cost_usd" in row for row in rows) else None,
         "images_sent": sum(row["images"] for row in rows),
         "input_tokens": total("input_tokens"),
         "output_tokens": total("output_tokens"),

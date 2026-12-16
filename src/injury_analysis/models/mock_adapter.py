@@ -14,6 +14,10 @@ from injury_analysis.models.schemas import (
     Confidence,
     ContactStatus,
     EvidenceLink,
+    EvidenceReview,
+    FinalVerdict,
+    Finding,
+    RankedPattern,
     JudgeReport,
     LowerBodyBox,
     MechanismCategory,
@@ -59,6 +63,26 @@ class MockModelAdapter:
             return _observer(request, body_side=BodySide.LEFT, marker=BLIND_PASS_MARKER, extra=True)
         if request.stage == "candidate":
             return _candidate(request)
+        if request.stage in ("evidence_judge", "investigation"):
+            return EvidenceReview(
+                findings=[Finding(
+                    claim="Mock finding", verdict=ClaimVerdict.NOT_VISIBLE,
+                    rationale="The fixture does not inspect pixels.",
+                    frame_ids=[request.manifest.frames[-1].frame_id],
+                )],
+                limitations=["Mock fixture only."], request=None,
+            )
+        if request.stage == "final_verdict":
+            return FinalVerdict(
+                ranking=[RankedPattern(
+                    category=MechanismCategory.INSUFFICIENT, name="Insufficient visual evidence",
+                    confidence=Confidence.LOW, support="The fixture does not inspect pixels.",
+                    contrary_evidence="The video has not been assessed.",
+                    frame_ids=[request.manifest.frames[-1].frame_id],
+                )],
+                rationale="Mock verdict only.", rejected_assumptions=[],
+                unresolved_questions=["What is visible?"], evidence_needed=["A real observation."],
+            )
         if request.stage == "judge":
             return _judge(request)
         if request.stage == "second_look":

@@ -255,3 +255,35 @@ def _collect(value) -> list[str]:
             collected.extend(_collect(item))
         return collected
     return []
+
+
+def validate_review(review, shown: FrameManifest, anchors: set[str]) -> list[str]:
+    errors = _lint("evidence review", _strings(review))
+    for finding in review.findings:
+        errors.extend(_one_angle("finding", finding.frame_ids, shown))
+        if set(finding.frame_ids) - shown.by_id().keys():
+            errors.append("A finding cites a frame outside the supplied window.")
+        errors.extend(_check_text_ids([finding.claim, finding.rationale], set(finding.frame_ids)))
+    if review.request and review.request.anchor_frame_id not in anchors:
+        errors.append("Choose an unused eligible anchor frame or return a null request.")
+    return errors
+
+
+def _check_text_ids(texts: list[str], allowed: set[str]) -> list[str]:
+    mentioned = set(re.findall(r"\b[fr]\d{3,}\b", " ".join(texts)))
+    return [f"Uncited frame references: {sorted(mentioned - allowed)}"] if mentioned - allowed else []
+
+
+def validate_verdict(verdict, shown: FrameManifest) -> list[str]:
+    errors = _lint("final verdict", _strings(verdict))
+    categories = [item.category for item in verdict.ranking]
+    if len(set(categories)) != len(categories) or MechanismCategory.INSUFFICIENT not in categories:
+        errors.append("Use distinct categories, including insufficient_visual_evidence exactly once.")
+    cited = set()
+    for item in verdict.ranking:
+        cited.update(item.frame_ids)
+        errors.extend(_check_text_ids([item.name, item.support, item.contrary_evidence], set(item.frame_ids)))
+    if cited - shown.by_id().keys():
+        errors.append("Rankings cite unknown frame IDs.")
+    errors.extend(_check_text_ids(_strings(verdict), cited))
+    return errors

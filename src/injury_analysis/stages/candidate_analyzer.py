@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from injury_analysis.constants import OBSERVER_BLOCK, STAGE_CANDIDATE
-from injury_analysis.models.model_adapter import ModelAdapter, ModelRequest, complete_with_retry
+from injury_analysis.models.model_adapter import ImagePayload, ModelAdapter, ModelRequest, complete_with_retry
 from injury_analysis.models.schemas import CandidateReport, ObserverReport
 from injury_analysis.models.validation import validate_candidate
 from injury_analysis.stages.isolation import assert_safe_prompt
@@ -23,12 +23,20 @@ def run_candidate_analyzer(
     video_name: str,
     max_individual_images: int,
     subjects: list[str] | None = None,
+    review_images: list[ImagePayload] | None = None,
+    review_manifest: FrameManifest | None = None,
 ) -> tuple[CandidateReport, list[ModelRequest]]:
+    images = model_images(manifest, output_dir, max_individual_images)
+    if review_manifest is not None:
+        images.extend(review_images or [])
+        manifest = manifest.model_copy(update={
+            "frames": [*manifest.frames, *review_manifest.frames], "total_frame_count": None,
+        })
     request = ModelRequest(
         stage=STAGE_CANDIDATE,
         system=CANDIDATE_SYSTEM,
         user_text=_user_text(metadata, manifest, observer, subjects or []),
-        images=model_images(manifest, output_dir, max_individual_images),
+        images=images,
         response_model=CandidateReport,
         manifest=manifest,
     )

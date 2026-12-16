@@ -7,7 +7,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ValidationError
 
-from injury_analysis.errors import InjuryAnalysisError
+from injury_analysis.errors import InjuryAnalysisError, RunStopped
 from injury_analysis.video.frames import FrameManifest
 
 
@@ -58,14 +58,17 @@ class UsageRecorder:
             raise
         finally:
             usage = getattr(self.adapter, "last_usage", None) or {}
-            row = {"stage": request.stage}
+            if usage.get("generation_started") is False:
+                # No billable model generation (e.g. a refused budget reservation).
+                usage = {**usage, "estimated_cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0}
+            row = {"stage": request.stage, **usage}
             if angle is not None:
                 row["angle"] = angle
             self.records.append(
                 {
                     **row,
                     "attempt": attempt,
-                    "images": len(request.images),
+                    "images": len(request.images) if usage.get("generation_started", True) else 0,
                     "input_tokens": usage.get("input_tokens"),
                     "output_tokens": usage.get("output_tokens"),
                     "latency_s": round(time.perf_counter() - started, 3),
@@ -91,6 +94,8 @@ def complete_with_retry(adapter: ModelAdapter, request: ModelRequest, validate) 
         attempts.append(pending)
         try:
             report = adapter.complete(pending)
+        except RunStopped:
+            raise
         except ValidationError as exc:
             last_errors = [f"Response did not match the schema: {exc}"[:4000]]
         except InjuryAnalysisError as exc:

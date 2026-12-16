@@ -220,7 +220,44 @@ class CandidateArtifact(CandidateReport):
     )
 
 
+class Finding(APIModel):
+    claim: str = Field(min_length=1)
+    verdict: ClaimVerdict
+    rationale: str = Field(min_length=1)
+    frame_ids: list[str] = Field(min_length=1)
+
+
+class Investigation(APIModel):
+    anchor_frame_id: str = Field(description="One broad frame ID on the desired angle.")
+    lower_body_box: LowerBodyBox | None
+    reason: str = Field(min_length=1)
+
+
+class EvidenceReview(APIModel):
+    findings: list[Finding] = Field(min_length=1)
+    limitations: list[str]
+    request: Investigation | None
+
+
+class RankedPattern(APIModel):
+    category: MechanismCategory
+    name: str = Field(min_length=1)
+    confidence: Confidence
+    support: str = Field(min_length=1)
+    contrary_evidence: str = Field(min_length=1)
+    frame_ids: list[str] = Field(min_length=1)
+
+
+class FinalVerdict(APIModel):
+    ranking: list[RankedPattern] = Field(min_length=1)
+    rationale: str = Field(min_length=1)
+    rejected_assumptions: list[str]
+    unresolved_questions: list[str]
+    evidence_needed: list[str]
+
+
 class JudgeArtifact(JudgeReport):
+    final_verdict: FinalVerdict | None = None
     producer: Producer
     model_name: str
     timestamp_authority: Literal["video_presentation_timestamp"]

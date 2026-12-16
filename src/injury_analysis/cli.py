@@ -15,7 +15,7 @@ from injury_analysis.config import (
     resolve_model_name,
     resolve_provider,
 )
-from injury_analysis.constants import DISCLAIMER
+from injury_analysis.constants import DEFAULT_MUSE_MODEL, DISCLAIMER
 from injury_analysis.errors import InjuryAnalysisError
 from injury_analysis.evaluation import load_annotations, score_runs, summarize, write_scores
 from injury_analysis.pipeline import run_pipeline
@@ -73,6 +73,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Vision provider. Defaults from ANALYSIS_PROVIDER, or muse when MODEL_API_KEY is set",
     )
     analyze.add_argument("--model", default=None, help="Model name for the selected provider")
+    analyze.add_argument("--pro", action="store_true",
+                         help="Use Muse Spark observations and GPT-6.3 Astra review and verdict")
+    analyze.add_argument("--judges-only", action="store_true",
+                         help="Reuse verified Pro evidence in --output and rerun only Astra")
+    analyze.add_argument("--max-cost-usd", type=float,
+                         help="Pro estimated spend limit per invocation (default 5 USD)")
+    analyze.add_argument("--max-investigations", type=int, choices=(0, 1, 2),
+                         help="Pro additional source windows Astra can request (default 2)")
     analyze.add_argument("--mock", action="store_true", help="Use the deterministic fixture model")
     analyze.add_argument("--resume", action="store_true", help="Reuse extracted frames in the output directory")
     analyze.add_argument("--max-duration", type=float, default=120.0, help="Reject clips longer than this many seconds")
@@ -90,7 +98,8 @@ def build_parser() -> argparse.ArgumentParser:
         default="cited",
         help=(
             "Frames sent to the candidate and judge stages. 'cited' sends only frames cited by the "
-            "earlier passes; 'all' sends every extracted frame. Both observer passes always see every frame."
+            "earlier passes; 'all' sends every extracted frame. Both observers and Pro judges "
+            "always receive all broad frames."
         ),
     )
     analyze.add_argument("--sheet-columns", type=int, default=3)
@@ -112,7 +121,7 @@ def build_parser() -> argparse.ArgumentParser:
             "After the observer, re-read one short window per angle at full resolution: every source "
             "frame around the moment the observer nominates, with a crop of the followed player's hips "
             "to feet. Saved to second_look.json and shown in the report. It does not change the "
-            "candidate ranking or the judge."
+            "candidate ranking or the judge outside Pro mode."
         ),
     )
     analyze.add_argument(
@@ -190,7 +199,8 @@ def main(argv: list[str] | None = None) -> int:
     except InjuryAnalysisError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    load_project_env()
+    if args.command == "analyze" and not args.mock:
+        load_project_env()
     try:
         if args.command == "make-fixture":
             write_synthetic_video(
@@ -201,7 +211,9 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"Wrote {args.output}")
             return 0
-        provider = resolve_provider(args.provider)
+        if not args.pro and (args.max_cost_usd is not None or args.max_investigations is not None):
+            raise InjuryAnalysisError("Spend and investigation limits require --pro")
+        provider = resolve_provider(args.provider or ("muse" if args.pro else None))
         video_path, clips = _clips_from_args(args)
         config = RunConfig(
             video_path=video_path,
@@ -213,7 +225,11 @@ def main(argv: list[str] | None = None) -> int:
             focus_end_s=args.focus_end,
             source_offset_s=args.source_offset,
             provider=provider,
-            model_name=resolve_model_name(args.model, provider),
+            model_name=resolve_model_name(args.model or (DEFAULT_MUSE_MODEL if args.pro else None), provider),
+            pro=args.pro,
+            judges_only=args.judges_only,
+            max_cost_usd=5.0 if args.max_cost_usd is None else args.max_cost_usd,
+            max_investigations=2 if args.max_investigations is None else args.max_investigations,
             mock=args.mock,
             resume=args.resume,
             max_duration_s=args.max_duration,
@@ -233,6 +249,8 @@ def main(argv: list[str] | None = None) -> int:
     except InjuryAnalysisError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    if config.pro and not config.mock:
+        print(f"Estimated API spend for this invocation: ${result.adapter.spent:.4f}")
     print(result.report_path)
     return 0
 
