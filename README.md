@@ -55,6 +55,51 @@ An inconclusive report opens with the possible explanations, why each came up an
 Suggestions without a separate final assessment retain their preliminary label. Sections 5 and 8
 include the supporting frames. A visible movement can be clear even when its cause remains unknown.
 
+## Native video with Astra
+
+Use `native-video` to test GPT-6.3 Astra on its own. It starts a fresh investigation without
+Muse, preliminary rankings or saved observations. Astra can request new time ranges, sampling
+rates and crops with [client-side video reads](https://developers.openai.com/api/docs/guides/tools-video-understanding#read-video-in-your-app).
+
+Try the synthetic clip above first. This command uses FFmpeg locally and a scripted fixture.
+It makes no API calls.
+
+```bash
+python -m injury_analysis native-video --mock \
+  --video data/fixtures/synthetic.mp4 --output runs/native-mock
+```
+
+For a **paid** two-angle run, set `OPENAI_API_KEY` and supply a new or empty output directory.
+The example uses the defaults for reasoning effort and budget.
+
+```bash
+python -m injury_analysis native-video \
+  --video data/raw/side.mp4 --label side \
+  --video data/raw/front.mp4 --label front \
+  --subject "Ball carrier wearing white pants and a dark helmet" \
+  --effort medium --max-cost-usd 5 --output runs/native-01
+```
+
+- Use one label per video when supplying multiple angles. Each clip has its own playback clock.
+  No focus windows are required. Use neutral labels and player descriptions.
+- The original videos and audio remain local. OpenAI receives the subject, labels, technical
+  metadata and requested JPEG frames, which can reveal player identity. The app uses
+  `store=false` and replays prior results within this investigation.
+- The defaults allow 120 seconds per clip, 180 frames across all reads including repeats
+  (`--max-frames`), and eight model turns including the answer. Astra may sample only part of
+  each clip. A request that exceeds the frame allowance gets a message to narrow the read.
+- The $5 limit is an estimate. Each turn reserves for the full conversation, uncompressed
+  image patches and up to 8,192 output tokens. After each generation the app uses returned
+  token counts and the same conservative rates as Pro. Replaying frames can add cost.
+  Missing usage, a provider failure or insufficient remaining budget stops the run.
+- Open `report.md` for the ranked movement hypotheses, evidence for and against each, and
+  links to the exact frames. Each angle must have a cited finding. Review `native_report.json`
+  for the structured verdict, `video_reads.jsonl` for requests and frame IDs,
+  `decision_manifest.json` for source timestamps, and `usage.jsonl` for live estimates.
+  A stopped run can contain prepared frames that never reached the model. Check
+  `run_config.json` for completion. The existing multi-stage `score` and `--judges-only`
+  commands require the separate observer and candidate artifacts produced by `analyze`.
+
 ## Pro mode
 
 Add `--pro` to `analyze` to use Muse Spark 1.3 for observation and GPT-6.3 Astra for decisions. The original single-provider workflow remains the default. Pro sends images and analysis text to both providers during a live run. It reads `MODEL_API_KEY` (or `MUSE_API_KEY`) and `OPENAI_API_KEY` from the environment or the ignored project `.env`.

@@ -15,11 +15,12 @@ from injury_analysis.config import (
     resolve_model_name,
     resolve_provider,
 )
-from injury_analysis.constants import DEFAULT_MUSE_MODEL, DISCLAIMER
+from injury_analysis.constants import ASTRA_MODEL, DEFAULT_MUSE_MODEL, DISCLAIMER
 from injury_analysis.errors import InjuryAnalysisError
 from injury_analysis.evaluation import load_annotations, score_runs, summarize, write_scores
 from injury_analysis.pipeline import run_pipeline
 from injury_analysis.provenance import file_sha256
+from injury_analysis.stages.native import run_native_video
 from injury_analysis.video.synthetic import write_synthetic_video
 
 
@@ -133,6 +134,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Most source frames in one second-look window. Frames nearest the nominated moment are kept.",
     )
 
+    native = subparsers.add_parser("native-video", help="Let Astra inspect silent local clips using video_read")
+    native.add_argument("--video", required=True, action="append", type=Path)
+    native.add_argument("--label", action="append", help="One name per angle, required for multiple videos")
+    native.add_argument("--subject", action="append", help="Player to follow, then optional other players")
+    native.add_argument("--output", required=True, type=Path, help="New or empty run directory")
+    native.add_argument("--effort", choices=("low", "medium", "high", "xhigh", "max"), default="medium")
+    native.add_argument("--max-cost-usd", type=float, default=5.0, help="Estimated spend limit across all turns")
+    native.add_argument("--max-duration", type=float, default=120, help="Maximum seconds per video")
+    native.add_argument("--max-frames", type=int, default=180, help="Total frames including repeat reads")
+    native.add_argument("--mock", action="store_true", help="Exercise local reads with no API calls")
+
     score = subparsers.add_parser(
         "score",
         help="Score finished run directories against human labels. Makes no model calls.",
@@ -201,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
     except InjuryAnalysisError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    if args.command == "analyze" and not args.mock:
+    if args.command in ("analyze", "native-video") and not args.mock:
         load_project_env()
     try:
         if args.command == "make-fixture":
@@ -212,6 +224,20 @@ def main(argv: list[str] | None = None) -> int:
                 size=args.size,
             )
             print(f"Wrote {args.output}")
+            return 0
+        if args.command == "native-video":
+            labels = args.label or ["clip"]
+            if len(labels) != len(args.video):
+                raise InjuryAnalysisError("Pass one --label for each --video.")
+            config = RunConfig(
+                video_path=args.video[0], output_dir=args.output, provider="openai", model_name=ASTRA_MODEL,
+                clips=[ClipSpec(video_path=p, label=name) for p, name in zip(args.video, labels, strict=True)],
+                max_duration_s=args.max_duration, max_frames=args.max_frames, max_cost_usd=args.max_cost_usd,
+                subjects=args.subject or [], mock=args.mock,
+            )
+            spent = run_native_video(config, args.effort)
+            print(f"Estimated API spend for this invocation: ${spent:.4f}")
+            print(config.output_dir / "report.md")
             return 0
         pro = args.pro or args.light
         if not pro and (args.max_cost_usd is not None or args.max_investigations is not None):

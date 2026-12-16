@@ -1,0 +1,79 @@
+"""Standalone Astra investigation. No preliminary model reports enter this run."""
+
+import json
+import math
+import time
+
+from injury_analysis.config import RunConfig
+from injury_analysis.constants import ASTRA_MODEL, DISCLAIMER
+from injury_analysis.errors import RunStopped
+from injury_analysis.models.native import MAX_TURNS, NativeReport, NativeSession
+from injury_analysis.models.schemas import MechanismCategory
+from injury_analysis.video.native import VideoLibrary
+
+
+def _render(result: NativeReport, library: VideoLibrary, session: NativeSession) -> str:
+    frames = library.manifest.by_id()
+
+    def cite(ids):
+        return ", ".join(
+            f"[{f.clip_id} · {f.time_s:.3f}s · {f.frame_id}]({f.path})" for f in (frames[i] for i in ids)
+        )
+
+    verdict = result.final_verdict
+    inconclusive = verdict.ranking[0].category == MechanismCategory.INSUFFICIENT
+    title = "Inconclusive verdict" if inconclusive else "Leading movement pattern"
+    source = "Offline fixture · No live analysis" if session.config.mock else f"{ASTRA_MODEL} · {session.effort}"
+    lines = ["# Native video review", "", source, "", f"> {DISCLAIMER}", "",
+             f"## {title}", "", verdict.rationale, ""]
+    for rank, item in enumerate(verdict.ranking, 1):
+        label = item.category.value.replace("_", " ").capitalize()
+        lines.extend([f"### {rank}. {item.name}", "", f"{label} · {item.confidence.value} confidence", "",
+                      f"- **Why it came up** — {item.support}",
+                      f"- **What limits confidence** — {item.contrary_evidence}",
+                      f"- **Evidence** — {cite(item.frame_ids)}", ""])
+    lines.extend(["## Findings by angle", "", "Each angle has its own playback clock.", ""])
+    for clip in library.manifest.clips:
+        lines.extend([f"### {clip.clip_id}", ""])
+        for item in result.findings:
+            if frames[item.frame_ids[0]].clip_id == clip.clip_id:
+                lines.extend([f"**{item.verdict.value.replace('_', ' ').capitalize()}** — {item.claim}",
+                              "", item.rationale, "", cite(item.frame_ids), ""])
+    for heading, notes in (("Limitations", result.limitations),
+                           ("Rejected assumptions", verdict.rejected_assumptions),
+                           ("Unresolved questions", verdict.unresolved_questions),
+                           ("Evidence needed", verdict.evidence_needed)):
+        if notes:
+            lines.extend([f"## {heading}", "", *[f"- {note}" for note in notes], ""])
+    lines.append(f"{len(frames)} sampled frames including repeat reads · Silent video · "
+                 f"Estimated API spend USD {session.spent:.4f}\n")
+    return "\n".join(lines)
+
+
+def run_native_video(config: RunConfig, effort: str) -> float:
+    directory = config.output_dir
+    if not config.clips or config.max_frames < len(config.clips) or not math.isfinite(config.max_duration_s):
+        raise RunStopped("Provide a finite duration limit and at least one frame per angle.")
+    if directory.exists() and (not directory.is_dir() or any(directory.iterdir())):
+        raise RunStopped("Use a new or empty output directory for a native video run.")
+    session = NativeSession(config, effort)
+    directory.mkdir(parents=True, exist_ok=True)
+    settings = dict(mode="native_video", model=ASTRA_MODEL, mock=config.mock, effort=effort,
+                    max_frames=config.max_frames, max_turns=MAX_TURNS, max_cost_usd=config.max_cost_usd,
+                    max_duration_s=config.max_duration_s, audio=False, subjects=config.subjects,
+                    status="running")
+    path = directory / "run_config.json"
+    path.write_text(json.dumps(settings, indent=2) + "\n")
+    started = time.monotonic()
+    try:
+        library = VideoLibrary(config)
+        result = session.analyze(library)
+        (directory / "native_report.json").write_text(result.model_dump_json(indent=2) + "\n")
+        (directory / "report.md").write_text(_render(result, library, session))
+        settings["status"] = "completed"
+        return session.spent
+    finally:
+        if settings["status"] != "completed":
+            settings["status"] = "stopped"
+        settings.update(known_estimated_cost_usd=session.spent, wall_s=round(time.monotonic() - started, 3))
+        path.write_text(json.dumps(settings, indent=2) + "\n")

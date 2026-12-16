@@ -35,7 +35,7 @@ def assert_safe_prompt(stage: str, system: str, user_text: str, video_name: str)
             raise InjuryAnalysisError(
                 f"{stage} prompt contains the video file name. The model call was refused."
             )
-    if stage == STAGE_OBSERVER:
+    if stage in (STAGE_OBSERVER, "native_video"):
         _reject_blocks(stage, user_text, (OBSERVER_BLOCK, CANDIDATE_BLOCK, BLIND_BLOCK))
     elif stage == STAGE_BLIND:
         _reject_blocks(stage, user_text, (OBSERVER_BLOCK, CANDIDATE_BLOCK, BLIND_BLOCK))
