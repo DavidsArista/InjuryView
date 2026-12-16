@@ -11,6 +11,8 @@ from injury_analysis.config import ClipSpec, RunConfig
 from injury_analysis.constants import ASTRA_MODEL
 from injury_analysis.errors import RunStopped
 from injury_analysis.models.native import _fixture, _parse
+from injury_analysis.models.schemas import EvidenceReview, Finding, NativeVerdict
+from injury_analysis.models.validation import validate_native_verdict
 from injury_analysis.video.ffmpeg import run_command
 from injury_analysis.video.frames import FrameManifest
 from injury_analysis.video.native import VideoLibrary
@@ -33,6 +35,15 @@ def _reply(output, usage=True):
     if usage:
         body["usage"] = {"input_tokens": 7000, "output_tokens": 750}
     return httpx2.Response(200, json=body)
+
+
+def _hypothesis(**changes):
+    return dict({
+        "name": "Possible left Achilles rupture", "confidence": "moderate",
+        "support": "The left foot stays down as the shin advances.",
+        "contrary_evidence": "Contact may explain the change in stride.",
+        "missing_evidence": "The next step is obscured.", "frame_ids": ["f005", "f012"],
+    }, **changes)
 
 
 def _install(monkeypatch, handler):
@@ -60,6 +71,8 @@ def test_native_sdk_round_trip(monkeypatch, synthetic_video, tmp_path, correct):
         assert body["tools"] == [{"type": "video_read", "execution": "client"}]
         assert body["reasoning"] == {"effort": "medium"}
         assert body["text"]["format"]["strict"]
+        assert "insufficient_visual_evidence" not in json.dumps(body["text"]["format"]["schema"])
+        assert "Rank it first if a cause cannot be distinguished" not in body["instructions"]
         history = body["input"]
         if len(bodies) == 1:
             assert history[0]["content"][0] == {
@@ -85,12 +98,13 @@ def test_native_sdk_round_trip(monkeypatch, synthetic_video, tmp_path, correct):
             assert correct and len(bodies) == 4
             assert "definitely" in history[-1]["content"]
             assert history[:-2] == bodies[2]["input"]
-        finding = dict(claim="The subject is obscured.", verdict="not_visible",
-                       rationale="Camera angle.", frame_ids=["f005", "f012"])
-        ranked = dict(category="insufficient_visual_evidence", name="Unclear", confidence="high",
-                      support="Movement obscured.", contrary_evidence="Limited angle.", frame_ids=["f001"])
+        finding = dict(claim="The foot remains in contact.", verdict="partially_supported",
+                       rationale="The heel is partly obscured.", frame_ids=["f005", "f012"])
+        ranked = _hypothesis()
         result = dict(findings=[finding], limitations=[], final_verdict=dict(
-            ranking=[ranked], rationale="No clear movement.", rejected_assumptions=[],
+            observed_movement="The left foot stays planted during contact.",
+            ranking=[ranked, _hypothesis(name="Possible calf strain", confidence="low")],
+            evidence_sufficiency="inconclusive", rationale="Contact obscures the cause.", rejected_assumptions=[],
             unresolved_questions=[], evidence_needed=["A clear view."]))
         if correct and len(bodies) == 3:
             ranked["support"] = "Definitely obscured."
@@ -110,8 +124,12 @@ def test_native_sdk_round_trip(monkeypatch, synthetic_video, tmp_path, correct):
     with Image.open(tmp_path / "frames/f005.jpg") as image:
         assert image.size == (60, 50)
     report = (tmp_path / "report.md").read_text()
-    assert "Inconclusive verdict" in report and "(frames/f012.jpg)" in report
-    assert "What limits confidence" in report
+    data = json.loads((tmp_path / "native_report.json").read_text())["final_verdict"]
+    assert data["evidence_sufficiency"] == "inconclusive"
+    assert data["ranking"][0]["name"] == "Possible left Achilles rupture"
+    assert report.index("Possible left Achilles rupture") < report.index("Evidence sufficiency — Inconclusive")
+    assert "2. Possible calf strain" in report and "(frames/f012.jpg)" in report
+    assert "What weighs against it" in report and "The next step is obscured." in report
     rows = [json.loads(line) for line in (tmp_path / "usage.jsonl").read_text().splitlines()]
     assert "Definitely" not in report
     assert [r["images"] for r in rows] == [0, 0, 12] + ([12] if correct else [])
@@ -129,6 +147,8 @@ def test_mock_angles_no_keys_or_overwrite(synthetic_video, tmp_path):
     assert main(args) == 0
     result = (tmp_path / "report.md").read_text()
     assert "Offline fixture" in result and "### side" in result and "### front" in result
+    assert "No supported injury hypothesis" in result and "Leading injury hypothesis" not in result
+    assert json.loads((tmp_path / "native_report.json").read_text())["final_verdict"]["ranking"] == []
     assert main(args) == 2
     assert (tmp_path / "report.md").read_text() == result
 
@@ -178,19 +198,56 @@ def test_evidence_rejections(tmp_path, synthetic_video):
     output = _fixture(3, library)
     data = json.loads(output[0]["content"][0]["text"])
     assert _parse(output, library)
-    for edit in ("skipped", "unknown", "crossed", "diagnosis"):
+    for edit in ("skipped", "unknown", "crossed", "diagnosis", "unsupported", "empty", "finding"):
         changed = json.loads(json.dumps(data))
         if edit == "skipped":
             changed["findings"].pop()
         elif edit == "unknown":
-            changed["final_verdict"]["ranking"][0]["frame_ids"] = ["f999"]
+            changed["final_verdict"]["ranking"] = [_hypothesis(frame_ids=["f001", "f999"])]
+            changed["findings"][0]["verdict"] = "directly_supported"
         elif edit == "crossed":
             changed["findings"][0]["frame_ids"] = ["f001", "f005"]
+        elif edit == "unsupported":
+            changed["final_verdict"]["ranking"] = [_hypothesis(frame_ids=["f001"])]
+        elif edit == "empty":
+            changed["final_verdict"]["evidence_sufficiency"] = "supports_leading_hypothesis"
+        elif edit == "finding":
+            changed["findings"][0]["claim"] = "The tendon ruptured."
         else:
             changed["final_verdict"]["rationale"] = "A confirmed tear."
         output[0]["content"][0]["text"] = json.dumps(changed)
         with pytest.raises(RunStopped):
             _parse(output, library)
+
+
+def test_hypotheses_must_be_distinct_qualified_and_grounded(tmp_path, synthetic_video):
+    clip = ClipSpec(video_path=synthetic_video, label="side")
+    library = VideoLibrary(RunConfig(video_path=synthetic_video, output_dir=tmp_path, clips=[clip]))
+    library.respond(_read())
+    findings = [Finding(claim="The foot plants.", verdict="directly_supported",
+                        rationale="The cleat touches the ground.", frame_ids=["f001"])]
+
+    def errors(*items):
+        verdict = NativeVerdict(observed_movement="The foot plants.", ranking=list(items),
+                                evidence_sufficiency="supports_leading_hypothesis",
+                                rationale="The leg is visible throughout the step.",
+                                rejected_assumptions=[], unresolved_questions=[], evidence_needed=[])
+        review = EvidenceReview(findings=findings, limitations=[], request=None)
+        return validate_native_verdict(verdict, library.manifest, review)
+
+    first = _hypothesis(frame_ids=["f001"])
+    assert not errors(first)
+    assert not errors({**first, "name": "Possible left calf tear"})
+    assert not errors({**first, "name": "Possible ankle sprain"})
+    assert errors(first, {**first, "name": first["name"].upper()})
+    for name in ("insufficient_visual_evidence", "Possible insufficient evidence", "Possible fall",
+                 "Left Achilles rupture", "Possible confirmed tear", "Possible Achilles rupture. It is certain."):
+        assert errors({**first, "name": name})
+    assert errors({**first, "support": "The tendon ruptured."})
+    assert errors({**first, "support": "The player suffered a fracture."})
+    assert errors({**first, "contrary_evidence": "Contradicted by f002."})
+    assert errors({**first, "frame_ids": ["f002"]})
+    assert errors({**first, "frame_ids": ["f001", "f999"]})
 
 
 @pytest.mark.parametrize("mode", ["initial_budget", "shared_budget", "missing_usage", "transport", "turn_limit"])

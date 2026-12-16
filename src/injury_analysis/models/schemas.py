@@ -256,6 +256,27 @@ class FinalVerdict(APIModel):
     evidence_needed: list[str]
 
 
+class InjuryHypothesis(APIModel):
+    name: str = Field(min_length=1, description="Short injury label starting with 'Possible '. Include side if visible.")
+    confidence: Confidence
+    support: str = Field(min_length=1)
+    contrary_evidence: str = Field(min_length=1)
+    missing_evidence: str = Field(min_length=1)
+    frame_ids: list[str] = Field(min_length=1)
+
+
+class NativeVerdict(APIModel):
+    observed_movement: str = Field(min_length=1)
+    ranking: list[InjuryHypothesis] = Field(
+        description="Injury hypotheses by relative visual support. An empty list means abstention."
+    )
+    evidence_sufficiency: Literal["inconclusive", "supports_leading_hypothesis"]
+    rationale: str = Field(min_length=1, description="Explain what the views can distinguish and what remains unclear.")
+    rejected_assumptions: list[str]
+    unresolved_questions: list[str]
+    evidence_needed: list[str]
+
+
 class JudgeArtifact(JudgeReport):
     final_verdict: FinalVerdict | None = None
     producer: Producer

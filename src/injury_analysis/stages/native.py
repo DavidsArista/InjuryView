@@ -5,10 +5,9 @@ import math
 import time
 
 from injury_analysis.config import RunConfig
-from injury_analysis.constants import ASTRA_MODEL, DISCLAIMER
+from injury_analysis.constants import ASTRA_MODEL
 from injury_analysis.errors import RunStopped
 from injury_analysis.models.native import MAX_TURNS, NativeReport, NativeSession
-from injury_analysis.models.schemas import MechanismCategory
 from injury_analysis.video.native import VideoLibrary
 
 
@@ -21,16 +20,27 @@ def _render(result: NativeReport, library: VideoLibrary, session: NativeSession)
         )
 
     verdict = result.final_verdict
-    inconclusive = verdict.ranking[0].category == MechanismCategory.INSUFFICIENT
-    title = "Inconclusive verdict" if inconclusive else "Leading movement pattern"
     source = "Offline fixture · No live analysis" if session.config.mock else f"{ASTRA_MODEL} · {session.effort}"
-    lines = ["# Native video review", "", source, "", f"> {DISCLAIMER}", "",
-             f"## {title}", "", verdict.rationale, ""]
+    evidence = ("Inconclusive" if verdict.evidence_sufficiency == "inconclusive"
+                else "Supports the leading hypothesis")
+    lines = ["# Native video review", "", source, "",
+             "> These are possibilities based on visible movement. Video alone cannot establish a diagnosis.",
+             "", "## Observed movement", "", verdict.observed_movement, ""]
+    if verdict.ranking:
+        lead = verdict.ranking[0]
+        lines.extend(["## Leading injury hypothesis", "", f"**{lead.name}** · {lead.confidence.value} confidence",
+                      "", "Confidence describes how well the movement fits this possibility.", ""])
+    else:
+        lines.extend(["## No supported injury hypothesis", "",
+                      "The review abstained from ranking injuries.", ""])
+    lines.extend([f"## Evidence sufficiency — {evidence}", "", verdict.rationale, ""])
+    if verdict.ranking:
+        lines.extend(["## Ranked injury hypotheses", ""])
     for rank, item in enumerate(verdict.ranking, 1):
-        label = item.category.value.replace("_", " ").capitalize()
-        lines.extend([f"### {rank}. {item.name}", "", f"{label} · {item.confidence.value} confidence", "",
+        lines.extend([f"### {rank}. {item.name} · {item.confidence.value} confidence", "",
                       f"- **Why it came up** — {item.support}",
-                      f"- **What limits confidence** — {item.contrary_evidence}",
+                      f"- **What weighs against it** — {item.contrary_evidence}",
+                      f"- **Missing evidence** — {item.missing_evidence}",
                       f"- **Evidence** — {cite(item.frame_ids)}", ""])
     lines.extend(["## Findings by angle", "", "Each angle has its own playback clock.", ""])
     for clip in library.manifest.clips:

@@ -5,8 +5,11 @@ import re
 from injury_analysis.errors import InjuryAnalysisError
 from injury_analysis.models.schemas import (
     CandidateReport,
+    ClaimVerdict,
+    EvidenceReview,
     JudgeReport,
     MechanismCategory,
+    NativeVerdict,
     ObserverReport,
 )
 from injury_analysis.video.frames import FrameManifest
@@ -286,4 +289,63 @@ def validate_verdict(verdict, shown: FrameManifest) -> list[str]:
     if cited - shown.by_id().keys():
         errors.append("Rankings cite unknown frame IDs.")
     errors.extend(_check_text_ids(_strings(verdict), cited))
+    return errors
+
+
+# A specific injury may be named only as a qualified hypothesis. Keep the shared
+# observation and Pro checks intact, including the diagnostic language restrictions.
+_HYPOTHESIS_NAME = re.compile(r"Possible [A-Za-z][A-Za-z0-9 /'’()\-]*", re.IGNORECASE)
+_INJURY_TERMS = re.compile(r"\b(?:torn|tears?|ruptures?|ruptured|strains?)\b", re.IGNORECASE)
+_NON_HYPOTHESIS = re.compile(
+    r"\b(?:insufficient|inconclusive|unknown|unclear|indeterminate|no injury|no evidence|"
+    r"fall|tackle|loss of balance|certain|definite|proven|proves?|confirms?|is|was|has|suffered)\b",
+    re.IGNORECASE,
+)
+_NATIVE_INJURY_WORDS = re.compile(
+    r"\b(?:sprain|fracture|dislocation|concussion|contusion|avulsion)s?\b|\b(?:sprained|fractured|dislocated)\b",
+    re.IGNORECASE,
+)
+
+
+def validate_native_verdict(
+    verdict: NativeVerdict, shown: FrameManifest, review: EvidenceReview
+) -> list[str]:
+    errors = validate_review(review, shown, set())
+    findings = review.findings
+    if not verdict.ranking and verdict.evidence_sufficiency != "inconclusive":
+        errors.append("An empty ranking requires inconclusive evidence.")
+
+    supported = {
+        frame_id for finding in findings
+        if finding.verdict in (ClaimVerdict.DIRECTLY_SUPPORTED, ClaimVerdict.PARTIALLY_SUPPORTED)
+        for frame_id in finding.frame_ids
+    }
+    known = shown.by_id().keys()
+    cited = {frame_id for finding in findings for frame_id in finding.frame_ids}
+    prose = _collect(verdict.model_dump(mode="json", exclude={"ranking"}))
+    evidence_text = [*prose, *_strings(review)]
+    names = set()
+    for index, item in enumerate(verdict.ranking, 1):
+        label = f"Hypothesis {index}"
+        if not _HYPOTHESIS_NAME.fullmatch(item.name) or _NON_HYPOTHESIS.search(item.name):
+            errors.append(f"{label} needs a short injury label starting with 'Possible '. Omit non-injuries.")
+        name = " ".join(item.name.casefold().split())
+        if name in names:
+            errors.append("Rank each injury hypothesis only once.")
+        names.add(name)
+        errors.extend(_lint(label, [_INJURY_TERMS.sub("", item.name)]))
+        details = [item.support, item.contrary_evidence, item.missing_evidence]
+        evidence_text.extend(details)
+        errors.extend(_lint(label, details))
+        ids = set(item.frame_ids)
+        if ids - known:
+            errors.append(f"{label} cites unknown frame IDs.")
+        if not ids & supported:
+            errors.append(f"{label} must cite a directly or partially supported finding's frame.")
+        errors.extend(_check_text_ids(_strings(item), ids))
+        cited.update(ids)
+    if any(_NATIVE_INJURY_WORDS.search(text) for text in evidence_text):
+        errors.append("Keep specific injury terms in qualified hypothesis names. Describe visible evidence elsewhere.")
+    errors.extend(_lint("native verdict", prose))
+    errors.extend(_check_text_ids([*prose, *review.limitations], cited))
     return errors

@@ -94,13 +94,35 @@ python -m injury_analysis native-video \
   A report that fails validation gets one correction using the same frames if turns and
   budget remain. A second failure, missing usage, provider failure or insufficient
   remaining budget stops the run.
-- Open `report.md` for the ranked movement hypotheses, evidence for and against each, and
+- Open `report.md` for observed movement, ranked injury hypotheses, evidence for and against each, and
   links to the exact frames. Each angle must have a cited finding. Review `native_report.json`
   for the structured verdict, `video_reads.jsonl` for requests and frame IDs,
   `decision_manifest.json` for source timestamps, and `usage.jsonl` for live estimates.
   A stopped run can contain prepared frames that never reached the model. Check
   `run_config.json` for completion. The existing multi-stage `score` and `--judges-only`
   commands require the separate observer and candidate artifacts produced by `analyze`.
+
+### Reading the native verdict
+
+The native report separates what the camera shows from possible injuries and how well the
+footage distinguishes them. In `native_report.json`, read these fields under `final_verdict`.
+
+| Field | Meaning |
+| --- | --- |
+| `observed_movement` | Summary of visible movement. The per-angle findings link to frames. |
+| `ranking` | Injury hypotheses in order of visual support. An empty list means the model abstained. |
+| `evidence_sufficiency` | `supports_leading_hypothesis` when the views favor one explanation, or `inconclusive` when they cannot distinguish a cause. |
+| `rationale` | Why the available views support that assessment. |
+
+An inconclusive review can still rank possibilities. Each label starts with “Possible” and
+includes the side when visible. Each entry explains support, counterevidence, missing evidence
+and confidence in the visual match. At least one cited frame must also appear in a directly or
+partially supported finding. Confidence describes the match to visible movement, not a clinical
+probability. Video alone cannot establish a diagnosis.
+
+Older native reports used a movement category on each ranked item, including an entry for
+insufficient evidence. New native reports use the separate sufficiency field instead. Saved
+runs and the Light and Pro formats are unchanged.
 
 ## Pro mode
 

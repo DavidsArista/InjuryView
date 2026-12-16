@@ -14,8 +14,8 @@ from injury_analysis.config import RunConfig
 from injury_analysis.constants import ASTRA_MODEL
 from injury_analysis.errors import RunStopped
 from injury_analysis.models.pro import _cost
-from injury_analysis.models.schemas import APIModel, EvidenceReview, FinalVerdict, Finding
-from injury_analysis.models.validation import validate_review, validate_verdict
+from injury_analysis.models.schemas import APIModel, EvidenceReview, Finding, NativeVerdict
+from injury_analysis.models.validation import validate_native_verdict
 from injury_analysis.stages.isolation import assert_safe_prompt
 from injury_analysis.stages.materials import subject_block
 from injury_analysis.video.native import VideoLibrary
@@ -30,19 +30,30 @@ including competing moments, at higher fps. Crop to see the feet and legs if hel
 context for player identity, contact, left/right, and what happens before and after each step.
 Batch independent reads. Respect the remaining frame and turn limits. Leave room for an answer.
 Use the supplied frame index. Cite only returned fNNN IDs. No times in prose.
-Give at least one finding per angle. Each finding must cite a single angle and distinguish
-observations from interpretations, including obscured evidence. Rank distinct visible movement
-patterns, with supporting and contrary evidence, confidence and frame IDs for each.
-Include insufficient_visual_evidence exactly once. Rank it first if a cause cannot be distinguished.
-Even then explain each plausible suggestion and why confidence is limited. Never invent alternatives.
-Do not diagnose, identify damaged tissue, grade an injury, or predict recovery.
+Give at least one finding per angle. Each finding must cite a single angle. Summarize the visible
+movement separately from interpretations. Describe obstruction and alternative explanations such
+as ordinary movement during contact.
+
+Rank only plausible injury hypotheses by relative visual support, strongest first. Give a leading
+hypothesis whenever there is meaningful visual support, even if the cause remains inconclusive.
+Use a short name beginning with "Possible " for each. Be as specific as the images justify.
+Specific injury terms such as tear, rupture or strain belong only in these qualified names.
+For each, explain visible support, contrary observations or competing explanations, missing
+evidence and confidence in the visual match. Cite frames including at least one from a directly
+or partially supported finding. Never rank uncertainty, a generic fall or a tackle as an injury.
+
+Assess evidence sufficiency independently. Use supports_leading_hypothesis when the visible clues
+distinguish the leading hypothesis from plausible alternatives. Otherwise use inconclusive and
+explain why. Keep supported possibilities in either case. If none has meaningful visual support,
+abstain with an empty ranking and inconclusive evidence. Explain what is missing. Never invent
+alternatives. Do not present a hypothesis as a diagnosis, grade an injury or predict recovery.
 Use calibrated language. Avoid words such as 'definitely' and 'confirmed', even in negations."""
 
 
 class NativeReport(APIModel):
     findings: list[Finding] = Field(min_length=1)
     limitations: list[str]
-    final_verdict: FinalVerdict
+    final_verdict: NativeVerdict
 
 
 def _estimate_inputs(payload: dict, library: VideoLibrary) -> int:
@@ -61,11 +72,12 @@ def _parse(output: list[dict], library: VideoLibrary) -> NativeReport:
                    for part in item["content"] if part["type"] == "output_text")
     try:
         result = NativeReport.model_validate_json(text)
-    except ValidationError:
-        raise RunStopped("Astra returned no valid structured native report.") from None
+    except ValidationError as exc:
+        fields = [f"{'.'.join(map(str, e['loc']))} ({e['type']})" for e in exc.errors()[:5]]
+        raise RunStopped("Invalid native report fields. " + ", ".join(fields)) from None
     manifest = library.manifest
     review = EvidenceReview(findings=result.findings, limitations=result.limitations, request=None)
-    errors = validate_review(review, manifest, set()) + validate_verdict(result.final_verdict, manifest)
+    errors = validate_native_verdict(result.final_verdict, manifest, review)
     if errors:
         raise RunStopped("Native evidence validation failed. " + " ".join(errors))
     by_id = manifest.by_id()
@@ -206,10 +218,9 @@ def _fixture(turn: int, library: VideoLibrary) -> list[dict]:
             raise RunStopped("Mock requires at least one frame per angle.")
         findings.append(dict(claim="Movement cannot be assessed by a fixture.", verdict="not_visible",
                              rationale="Offline test only.", frame_ids=ids[:1]))
-    ranking = [dict(category="insufficient_visual_evidence", name="Offline fixture", confidence="low",
-                    support="Mock data only.", contrary_evidence="No live visual analysis.",
-                    frame_ids=[f["frame_ids"][0] for f in findings])]
     report = dict(findings=findings, limitations=["No model called."],
-                  final_verdict=dict(ranking=ranking, rationale="No live inference.", rejected_assumptions=[],
-                                     unresolved_questions=[], evidence_needed=[]))
+                  final_verdict=dict(observed_movement="The offline fixture does not interpret movement.",
+                                     ranking=[], evidence_sufficiency="inconclusive",
+                                     rationale="No live inference.", rejected_assumptions=[],
+                                     unresolved_questions=[], evidence_needed=["A visual assessment."]))
     return [{"type": "message", "content": [{"type": "output_text", "text": json.dumps(report)}]}]
