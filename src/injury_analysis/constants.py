@@ -14,6 +14,7 @@ ASTRA_MODEL = "gpt-6.3-astra"
 STAGE_EVIDENCE = "evidence_judge"
 STAGE_INVESTIGATE = "investigation"
 STAGE_FINAL = "final_verdict"
+ASTRA_STAGES = {STAGE_EVIDENCE: "high", STAGE_INVESTIGATE: "high", STAGE_FINAL: "xhigh"}
 
 STAGE_OBSERVER = "observer"
 STAGE_CANDIDATE = "candidate"

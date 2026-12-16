@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Protocol
 
@@ -26,6 +26,7 @@ class ModelRequest:
     images: list[ImagePayload]
     response_model: type[BaseModel]
     manifest: FrameManifest
+    reasoning_effort: str | None = None
 
 
 class ModelAdapter(Protocol):
@@ -117,14 +118,7 @@ def _with_feedback(request: ModelRequest, errors: list[str]) -> ModelRequest:
         + "\nCite only frame IDs from the manifest. "
         "Do not state a diagnosis, a grade, a recovery time, or an established tissue injury."
     )
-    return ModelRequest(
-        stage=request.stage,
-        system=request.system,
-        user_text=request.user_text + "\n\n" + feedback,
-        images=request.images,
-        response_model=request.response_model,
-        manifest=request.manifest,
-    )
+    return replace(request, user_text=request.user_text + "\n\n" + feedback)
 
 
 def render_prompt_log(request: ModelRequest) -> str:

@@ -75,12 +75,14 @@ def build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("--model", default=None, help="Model name for the selected provider")
     analyze.add_argument("--pro", action="store_true",
                          help="Use Muse Spark observations and GPT-6.3 Astra review and verdict")
+    analyze.add_argument("--light", action="store_true",
+                         help="Use Pro with low Astra reasoning and no optional investigations by default")
     analyze.add_argument("--judges-only", action="store_true",
                          help="Reuse verified Pro evidence in --output and rerun only Astra")
     analyze.add_argument("--max-cost-usd", type=float,
                          help="Pro estimated spend limit per invocation (default 5 USD)")
     analyze.add_argument("--max-investigations", type=int, choices=(0, 1, 2),
-                         help="Pro additional source windows Astra can request (default 2)")
+                         help="Extra source windows Astra can request (Pro defaults to 2, Light to 0)")
     analyze.add_argument("--mock", action="store_true", help="Use the deterministic fixture model")
     analyze.add_argument("--resume", action="store_true", help="Reuse extracted frames in the output directory")
     analyze.add_argument("--max-duration", type=float, default=120.0, help="Reject clips longer than this many seconds")
@@ -211,9 +213,10 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"Wrote {args.output}")
             return 0
-        if not args.pro and (args.max_cost_usd is not None or args.max_investigations is not None):
+        pro = args.pro or args.light
+        if not pro and (args.max_cost_usd is not None or args.max_investigations is not None):
             raise InjuryAnalysisError("Spend and investigation limits require --pro")
-        provider = resolve_provider(args.provider or ("muse" if args.pro else None))
+        provider = resolve_provider(args.provider or ("muse" if pro else None))
         video_path, clips = _clips_from_args(args)
         config = RunConfig(
             video_path=video_path,
@@ -225,11 +228,12 @@ def main(argv: list[str] | None = None) -> int:
             focus_end_s=args.focus_end,
             source_offset_s=args.source_offset,
             provider=provider,
-            model_name=resolve_model_name(args.model or (DEFAULT_MUSE_MODEL if args.pro else None), provider),
-            pro=args.pro,
+            model_name=resolve_model_name(args.model or (DEFAULT_MUSE_MODEL if pro else None), provider),
+            pro=pro,
+            light=args.light,
             judges_only=args.judges_only,
             max_cost_usd=5.0 if args.max_cost_usd is None else args.max_cost_usd,
-            max_investigations=2 if args.max_investigations is None else args.max_investigations,
+            **({"max_investigations": args.max_investigations} if args.max_investigations is not None else {}),
             mock=args.mock,
             resume=args.resume,
             max_duration_s=args.max_duration,

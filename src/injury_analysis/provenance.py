@@ -32,6 +32,8 @@ def request_fingerprint(request: ModelRequest, producer: str, model_name: str) -
         "producer": producer,
         "model_name": model_name,
     }
+    if request.reasoning_effort is not None:
+        payload["reasoning_effort"] = request.reasoning_effort
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(encoded).hexdigest()
 

@@ -11,6 +11,7 @@ from openai import OpenAI, OpenAIError
 
 from injury_analysis.constants import (
     ASTRA_MODEL,
+    ASTRA_STAGES,
     DEFAULT_MUSE_MODEL,
     MUSE_BASE_URL,
     STAGE_BLIND,
@@ -29,7 +30,6 @@ from injury_analysis.models.openai_adapter import _media_type
 logger = logging.getLogger(__name__)
 
 # Standard USD per million tokens. Charge cached reads as fresh inputs for budgeting.
-ASTRA_STAGES = {STAGE_EVIDENCE: "high", STAGE_INVESTIGATE: "high", STAGE_FINAL: "xhigh"}
 MUSE_STAGES = {STAGE_OBSERVER, STAGE_BLIND, STAGE_SECOND_LOOK, STAGE_CANDIDATE}
 OUTPUT_LIMIT = {STAGE_EVIDENCE: 16000, STAGE_INVESTIGATE: 10000, STAGE_FINAL: 24000}
 
@@ -43,7 +43,7 @@ def _cost(model: str, inputs: int, outputs: int) -> float:
     return (inputs * 10 + outputs * 40) / 1_000_000
 
 
-def _astra_input(request: ModelRequest) -> dict:
+def _astra_input(request: ModelRequest, effort: str) -> dict:
     content = []
     for image in request.images:
         content.append({"type": "input_text", "text": image.label})
@@ -60,7 +60,7 @@ def _astra_input(request: ModelRequest) -> dict:
         "model": ASTRA_MODEL,
         "instructions": request.system,
         "input": [{"role": "user", "content": content}],
-        "reasoning": {"effort": ASTRA_STAGES[request.stage]},
+        "reasoning": {"effort": effort},
         "text": {
             "format": {
                 "type": "json_schema",
@@ -158,10 +158,11 @@ class ProRouter:
                 return result
             if stage not in ASTRA_STAGES:
                 raise RunStopped(f"No active Pro route for {stage}")
-            self.last_usage.update(provider="openai", model=ASTRA_MODEL, effort=ASTRA_STAGES[stage])
+            effort = request.reasoning_effort or ASTRA_STAGES[stage]
+            self.last_usage.update(provider="openai", model=ASTRA_MODEL, effort=effort)
             limit = OUTPUT_LIMIT[stage]
             self._require(stage, _cost(ASTRA_MODEL, 0, limit))
-            payload = _astra_input(request)
+            payload = _astra_input(request, effort)
             count = self.astra.responses.input_tokens.count(**payload).input_tokens
             if not isinstance(count, int) or count <= 0:
                 raise RunStopped("Missing Astra input token estimate. No generation started.")

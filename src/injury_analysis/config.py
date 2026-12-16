@@ -62,12 +62,17 @@ class RunConfig(BaseModel):
     second_look: bool = False
     review_max_frames: int = 36
     pro: bool = False
+    light: bool = False
     judges_only: bool = False
     max_cost_usd: float = Field(default=5.0, gt=0, allow_inf_nan=False)
     max_investigations: int = Field(default=2, ge=0, le=2)
 
     @model_validator(mode="after")
     def _check(self) -> "RunConfig":
+        if self.light:
+            self.pro = True
+            if "max_investigations" not in self.model_fields_set:
+                self.max_investigations = 0
         if self.judges_only and not self.pro:
             raise ValueError("--judges-only requires --pro")
         if self.pro:

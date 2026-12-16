@@ -182,7 +182,8 @@ def _client(handler):
     )
 
 
-def test_offline_sdk_payloads_and_accounting(tmp_path, synthetic_video):
+@pytest.mark.parametrize("light", [False, True])
+def test_offline_sdk_payloads_and_accounting(tmp_path, synthetic_video, light):
     # Build deterministic provider replies using the same fixture requests as the pipeline.
     mock = MockModelAdapter()
     run_pipeline(_config(synthetic_video, tmp_path / "mock"), mock)
@@ -217,7 +218,9 @@ def test_offline_sdk_payloads_and_accounting(tmp_path, synthetic_video):
             )
         assert req.url.path == "/v1/responses"
         assert body["model"] == ASTRA_MODEL
-        assert body["reasoning"]["effort"] == ("xhigh" if stage == "final_verdict" else "high")
+        expected = "xhigh" if stage == "final_verdict" else "high"
+        assert body["reasoning"]["effort"] == ("low" if light else expected)
+        assert body["input"][0]["content"][1]["detail"] == "high"
         assert body["store"] is False
         assert body["text"]["format"]["strict"]
         assert body["input"][0]["content"][1]["type"] == "input_image"
@@ -242,10 +245,11 @@ def test_offline_sdk_payloads_and_accounting(tmp_path, synthetic_video):
 
     router = ProRouter(5, muse=MuseAdapter(DEFAULT_MUSE_MODEL, client=_client(handle)), astra=_client(handle))
     directory = tmp_path / "offline"
-    run_pipeline(RunConfig(video_path=synthetic_video, output_dir=directory, pro=True), router)
+    run_pipeline(RunConfig(video_path=synthetic_video, output_dir=directory, pro=True, light=light), router)
     assert calls == [c.stage for c in mock.calls]
     rows = [json.loads(row) for row in (directory / "usage.jsonl").read_text().splitlines()]
     assert [row["provider"] for row in rows] == ["muse"] * 4 + ["openai"] * 2
+    assert [row["effort"] for row in rows[-2:]] == (["low", "low"] if light else ["high", "xhigh"])
     assert router.spent == pytest.approx(4 * 0.00675 + 2 * 0.06)
     assert sum(row["estimated_cost_usd"] for row in rows) == pytest.approx(router.spent)
     assert _cost(ASTRA_MODEL, 300000, 1000) == pytest.approx(6.06)
@@ -358,3 +362,17 @@ def test_no_usage_stops_instead_of_retrying():
     )
     with pytest.raises(RunStopped, match="token counts"):
         complete_with_retry(router, req, lambda _: [])
+
+
+def test_light_cli_can_upgrade_without_repeating_muse(synthetic_video, tmp_path):
+    args = ["analyze", "--mock", "--video", str(synthetic_video), "--output", str(tmp_path)]
+    assert main(args + ["--light"]) == 0
+    config = json.loads((tmp_path / "run_config.json").read_text())
+    assert config["pro"] and config["light"] and config["max_investigations"] == 0
+    assert json.loads((tmp_path / "evidence_reviews.json").read_text())[0]["effort"] == "low"
+    original = (tmp_path / "candidate_report.json").read_bytes()
+    assert main(args + ["--pro", "--judges-only"]) == 0
+    assert (tmp_path / "candidate_report.json").read_bytes() == original
+    assert json.loads((tmp_path / "evidence_reviews.json").read_text())[0]["effort"] == "high"
+    rows = [json.loads(row) for row in (tmp_path / "usage.jsonl").read_text().splitlines()]
+    assert [row["stage"] for row in rows] == ["evidence_judge", "final_verdict"]

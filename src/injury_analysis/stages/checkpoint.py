@@ -44,6 +44,7 @@ def _settings(config: RunConfig) -> dict:
             "output_dir",
             "resume",
             "judges_only",
+            "light",
             "max_cost_usd",
             "max_investigations",
         },

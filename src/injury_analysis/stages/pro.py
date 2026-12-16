@@ -9,6 +9,7 @@ from dataclasses import asdict
 from injury_analysis.config import RunConfig
 from injury_analysis.constants import (
     ASTRA_MODEL,
+    ASTRA_STAGES,
     BLIND_BLOCK,
     CANDIDATE_BLOCK,
     OBSERVER_BLOCK,
@@ -169,9 +170,12 @@ def run_pro_judges(
         remaining = config.max_investigations - index
         eligible = set(anchors) if remaining else set()
         prompt = text + f"\nRounds remaining: {remaining}. Eligible anchors: {sorted(eligible)}."
-        request = ModelRequest(stage, _REVIEW, prompt, list(inputs), EvidenceReview, scope)
+        effort = "low" if config.light else ASTRA_STAGES[stage]
+        request = ModelRequest(
+            stage, _REVIEW, prompt, list(inputs), EvidenceReview, scope, reasoning_effort=effort
+        )
         assert_safe_prompt(stage, request.system, request.user_text, video_name)
-        logger.info("Running %s (high)", stage)
+        logger.info("Running %s (%s)", stage, effort)
         result, attempts = complete_with_retry(
             adapter,
             request,
@@ -186,7 +190,7 @@ def run_pro_judges(
                 "stage": name,
                 "producer": producer,
                 "model_name": model,
-                "effort": "high",
+                "effort": effort,
                 "input_fingerprint": request_fingerprint(request, producer, model),
                 "review": result.model_dump(mode="json"),
             }
@@ -231,9 +235,10 @@ def run_pro_judges(
         + f"\n<evidence_reviews>{review_json}</evidence_reviews>\n"
         + json_block(CANDIDATE_BLOCK, candidate)
     )
-    request = ModelRequest(STAGE_FINAL, _FINAL, prompt, images, FinalVerdict, shown)
+    effort = "low" if config.light else ASTRA_STAGES[STAGE_FINAL]
+    request = ModelRequest(STAGE_FINAL, _FINAL, prompt, images, FinalVerdict, shown, reasoning_effort=effort)
     assert_safe_prompt(STAGE_FINAL, request.system, request.user_text, video_name)
-    logger.info("Running final verdict (xhigh)")
+    logger.info("Running final verdict (%s)", effort)
     verdict, attempts = complete_with_retry(adapter, request, lambda item: validate_verdict(item, shown))
     write_prompts(directory, attempts)
     stages[STAGE_FINAL] = "ran"

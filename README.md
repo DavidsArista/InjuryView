@@ -55,6 +55,12 @@ Mock output is labeled as a fixture. It is not a reading of the pixels.
 
 Add `--pro` to `analyze` to use Muse Spark 1.3 for observation and GPT-6.3 Astra for decisions. The original single-provider workflow remains the default. Pro sends images and analysis text to both providers during a live run. It reads `MODEL_API_KEY` (or `MUSE_API_KEY`) and `OPENAI_API_KEY` from the environment or the ignored project `.env`.
 
+### Light first run
+
+Use `--light` in place of `--pro` for a first pass. This keeps the same Muse evidence, image detail and two Astra decisions. Both Astra calls use low reasoning effort. Optional investigations default to zero and can be enabled explicitly with `--max-investigations`. Validation retries and the estimated $5 budget still apply. Lower effort may reduce output tokens. The image and input charges still apply.
+
+For an offline rehearsal use `--light --mock`. To compare against full Pro, repeat the command with `--pro --judges-only` in place of `--light`. Keep the same mock setting. This reuses the saved Muse evidence.
+
 ### Offline rehearsal
 
 Run both commands from the project root. Mock mode uses deterministic responses and never makes API calls.
