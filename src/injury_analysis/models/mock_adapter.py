@@ -15,11 +15,14 @@ from injury_analysis.models.schemas import (
     ContactStatus,
     EvidenceLink,
     JudgeReport,
+    LowerBodyBox,
     MechanismCategory,
     Observation,
     ObserverReport,
     Phase,
     RankingDecision,
+    ReviewWindow,
+    SecondLookReport,
     StatementKind,
 )
 from injury_analysis.stages.compare import compare_observations
@@ -27,6 +30,7 @@ from injury_analysis.stages.compare import compare_observations
 FIRST_PASS_MARKER = "MOCK_FIRST_PASS_RIGHT_SIDE"
 BLIND_PASS_MARKER = "MOCK_BLIND_PASS_LEFT_SIDE"
 CANDIDATE_MARKER = "MOCK_CANDIDATE_MARKER"
+SECOND_LOOK_MARKER = "MOCK_SECOND_LOOK"
 
 _PHASES = [
     Phase.BEFORE,
@@ -57,6 +61,8 @@ class MockModelAdapter:
             return _candidate(request)
         if request.stage == "judge":
             return _judge(request)
+        if request.stage == "second_look":
+            return _second_look(request)
         raise InjuryAnalysisError(f"Mock model has no fixture for stage {request.stage}")
 
 
@@ -115,7 +121,35 @@ def _observer(request: ModelRequest, *, body_side: BodySide, marker: str, extra:
         observations=observations,
         phases_not_visible=[phase for phase in _PHASES if phase not in covered],
         global_visibility_limitations=["Mock model does not inspect pixels."],
+        review_windows=_review_windows(frames),
     )
+
+
+def _review_windows(frames) -> list[ReviewWindow]:
+    """One fixture window per angle around its middle frame."""
+    by_angle: dict[str, list] = {}
+    for frame in frames:
+        by_angle.setdefault(frame.clip_id, []).append(frame)
+    windows = []
+    for angle_frames in by_angle.values():
+        middle = len(angle_frames) // 2
+        bracket = angle_frames[max(0, middle - 1) : middle + 2]
+        windows.append(
+            ReviewWindow(
+                anchor_frame_id=angle_frames[middle].frame_id,
+                frame_ids=[frame.frame_id for frame in bracket],
+                lower_body_box=LowerBodyBox(x_min=0.3, y_min=0.4, x_max=0.7, y_max=0.95),
+                reason="Fixture window around the middle frame. The mock model did not inspect pixels.",
+            )
+        )
+    return windows
+
+
+def _second_look(request: ModelRequest) -> SecondLookReport:
+    report = _observer(request, body_side=BodySide.RIGHT, marker=SECOND_LOOK_MARKER, extra=False)
+    data = report.model_dump()
+    data.pop("review_windows", None)
+    return SecondLookReport.model_validate(data)
 
 
 def _candidate(request: ModelRequest) -> CandidateReport:

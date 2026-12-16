@@ -3,7 +3,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class APIModel(BaseModel):
@@ -85,11 +85,61 @@ class Observation(APIModel):
     statement_kind: StatementKind
 
 
-class ObserverReport(APIModel):
+class LowerBodyBox(APIModel):
+    """Hips-to-feet region of the followed player on one frame, as fractions of the frame size."""
+
+    x_min: float = Field(ge=0, le=1, description="Left edge. 0 is the left side of the frame.")
+    y_min: float = Field(ge=0, le=1, description="Top edge. 0 is the top of the frame.")
+    x_max: float = Field(ge=0, le=1, description="Right edge. 1 is the right side of the frame.")
+    y_max: float = Field(ge=0, le=1, description="Bottom edge. 1 is the bottom of the frame.")
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "LowerBodyBox":
+        if self.x_max <= self.x_min or self.y_max <= self.y_min:
+            raise ValueError("lower_body_box needs x_max > x_min and y_max > y_min")
+        return self
+
+
+class ReviewWindow(APIModel):
+    """A moment on one angle that deserves a closer look at full resolution."""
+
+    anchor_frame_id: str = Field(
+        min_length=1,
+        description="The frame where the step, foot plant, or push-off is best seen. Its angle is the window's angle.",
+    )
+    frame_ids: list[str] = Field(
+        min_length=1,
+        description="Frames on the same angle that bracket the moment, earliest first: the frame before the change through the frame after it.",
+    )
+    lower_body_box: LowerBodyBox | None = Field(
+        default=None,
+        description="On the anchor frame, the followed player's hips to feet. Null when that region is not visible.",
+    )
+    reason: str = Field(
+        min_length=1,
+        description="The visible movement that makes this moment worth a closer look. No diagnosis.",
+    )
+
+
+class ObservationReportBase(APIModel):
     summary: str = Field(min_length=1)
     observations: list[Observation] = Field(min_length=1)
     phases_not_visible: list[Phase] = Field(default_factory=list)
     global_visibility_limitations: list[str] = Field(default_factory=list)
+
+
+class ObserverReport(ObservationReportBase):
+    review_windows: list[ReviewWindow] = Field(
+        default_factory=list,
+        description=(
+            "Moments for a full-resolution second look, most important first. Each angle nominates "
+            "its own moments from its own frames."
+        ),
+    )
+
+
+class SecondLookReport(ObservationReportBase):
+    """Observations from consecutive full-resolution frames of one review window on one angle."""
 
 
 class EvidenceLink(APIModel):
@@ -179,3 +229,34 @@ class JudgeArtifact(JudgeReport):
         description="Hash of the request that produced this artifact. Resume reuses an artifact only on an exact match.",
     )
     timestamp_adjustments: list[str] = Field(default_factory=list)
+
+
+class SecondLookWindow(APIModel):
+    """One review window: how it was chosen, what was sent, and what came back."""
+
+    clip_id: str = ""
+    window_source: Literal["nominated", "onset_fallback"]
+    anchor_frame_id: str = Field(description="Frame in frame_manifest.json that anchored this window.")
+    start_time_s: float
+    end_time_s: float
+    crop_box: LowerBodyBox | None = Field(
+        default=None,
+        description="Padded crop actually used, as fractions of the frame. Null means whole frames were tiled.",
+    )
+    frame_ids: list[str] = Field(description="Review frames in second_look/review_manifest.json, in time order.")
+    trimmed_frames: int = Field(default=0, description="Frames in the window left out by the review frame cap.")
+    reason: str = ""
+    report: SecondLookReport
+    input_fingerprint: str | None = None
+    timestamp_adjustments: list[str] = Field(default_factory=list)
+
+
+class SecondLookArtifact(APIModel):
+    producer: Producer
+    model_name: str
+    timestamp_authority: Literal["video_presentation_timestamp"]
+    windows: list[SecondLookWindow] = Field(default_factory=list)
+    angles_not_reviewed: list[str] = Field(
+        default_factory=list,
+        description="Angles with neither a nominated window nor an onset observation, with the reason.",
+    )

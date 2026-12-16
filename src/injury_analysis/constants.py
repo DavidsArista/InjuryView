@@ -14,6 +14,7 @@ STAGE_OBSERVER = "observer"
 STAGE_CANDIDATE = "candidate"
 STAGE_BLIND = "blind_reanalysis"
 STAGE_JUDGE = "judge"
+STAGE_SECOND_LOOK = "second_look"
 
 OBSERVER_BLOCK = "observer_report_json"
 CANDIDATE_BLOCK = "candidate_report_json"

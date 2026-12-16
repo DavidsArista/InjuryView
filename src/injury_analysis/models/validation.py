@@ -49,6 +49,19 @@ def validate_observer(report: ObserverReport, manifest: FrameManifest) -> list[s
         errors.extend(_one_angle(observation.observation_id, observation.supporting_frame_ids, manifest))
         errors.extend(_lint(observation.observation_id, _strings(observation)))
     errors.extend(_lint("summary", [report.summary, *report.global_visibility_limitations]))
+    for index, window in enumerate(getattr(report, "review_windows", []), start=1):
+        errors.extend(_review_window_errors(f"review_windows[{index}]", window, manifest))
+    return errors
+
+
+def _review_window_errors(label: str, window, manifest: FrameManifest) -> list[str]:
+    known = manifest.by_id()
+    cited = [window.anchor_frame_id, *window.frame_ids]
+    unknown = [frame_id for frame_id in cited if frame_id not in known]
+    if unknown:
+        return [f"{label} cites unknown frame IDs: {', '.join(dict.fromkeys(unknown))}"]
+    errors = _one_angle(label, cited, manifest)
+    errors.extend(_lint(label, [window.reason]))
     return errors
 
 

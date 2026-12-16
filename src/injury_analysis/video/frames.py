@@ -10,7 +10,7 @@ from injury_analysis.errors import InjuryAnalysisError
 from injury_analysis.video.ffmpeg import run_command
 from injury_analysis.video.metadata import ProbedFrame, VideoMetadata
 
-Sampling = Literal["broad", "focused", "both"]
+Sampling = Literal["broad", "focused", "both", "review"]
 
 
 class FrameRecord(BaseModel):
@@ -275,6 +275,7 @@ def _extract_selected_jpegs(
     *,
     epsilon: float,
     start_number: int = 1,
+    prefix: str = "f",
 ) -> None:
     clauses = []
     for frame in selected:
@@ -315,7 +316,7 @@ def _extract_selected_jpegs(
         range(start_number, start_number + len(selected)),
         strict=True,
     ):
-        image.rename(frames_dir / f"f{frame_number:03d}.jpg")
+        image.rename(frames_dir / f"{prefix}{frame_number:03d}.jpg")
 
 
 def _source_epsilon(probed: list[ProbedFrame]) -> float:

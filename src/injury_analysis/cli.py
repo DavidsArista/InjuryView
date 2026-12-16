@@ -105,6 +105,23 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+    analyze.add_argument(
+        "--second-look",
+        action="store_true",
+        help=(
+            "After the observer, re-read one short window per angle at full resolution: every source "
+            "frame around the moment the observer nominates, with a crop of the followed player's hips "
+            "to feet. Saved to second_look.json and shown in the report. It does not change the "
+            "candidate ranking or the judge."
+        ),
+    )
+    analyze.add_argument(
+        "--review-max-frames",
+        type=int,
+        default=36,
+        help="Most source frames in one second-look window. Frames nearest the nominated moment are kept.",
+    )
+
     score = subparsers.add_parser(
         "score",
         help="Score finished run directories against human labels. Makes no model calls.",
@@ -206,6 +223,8 @@ def main(argv: list[str] | None = None) -> int:
             sheet_columns=args.sheet_columns,
             stage_images=args.stage_images,
             subjects=args.subject or [],
+            second_look=args.second_look,
+            review_max_frames=args.review_max_frames,
         )
         result = run_pipeline(config)
     except ValidationError as exc:

@@ -8,6 +8,7 @@ from injury_analysis.constants import (
     STAGE_CANDIDATE,
     STAGE_JUDGE,
     STAGE_OBSERVER,
+    STAGE_SECOND_LOOK,
 )
 from injury_analysis.errors import InjuryAnalysisError
 
@@ -34,6 +35,9 @@ def assert_safe_prompt(stage: str, system: str, user_text: str, video_name: str)
     if stage == STAGE_OBSERVER:
         _reject_blocks(stage, user_text, (OBSERVER_BLOCK, CANDIDATE_BLOCK, BLIND_BLOCK))
     elif stage == STAGE_BLIND:
+        _reject_blocks(stage, user_text, (OBSERVER_BLOCK, CANDIDATE_BLOCK, BLIND_BLOCK))
+    elif stage == STAGE_SECOND_LOOK:
+        # An independent look: it gets the window's frames and the subject line, never a report.
         _reject_blocks(stage, user_text, (OBSERVER_BLOCK, CANDIDATE_BLOCK, BLIND_BLOCK))
     elif stage == STAGE_CANDIDATE:
         _require_blocks(stage, user_text, (OBSERVER_BLOCK,))

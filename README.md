@@ -88,6 +88,8 @@ python -m injury_analysis analyze \
 
 `--source-offset SECONDS` prints an upstream source time next to each clip-relative time. Analysis stages still see clip-relative times only.
 
+`--second-look` adds a full-resolution pass after the observer. The observer nominates one moment per angle (a step, foot plant, or push-off at or just before the first movement change) and, when it can, a box around the followed player's hips to feet. For each angle the pipeline extracts every source frame from 0.6 s before to 0.3 s after the nominated frames, crops the box at source resolution (padded widely to the sides and below, toward the feet), and asks a fresh conversation to describe the window frame by frame. That conversation gets the window's frames, three outlined full frames for identity and contact context, and the subject line. It does not get the observer's text. An angle with no nominated window falls back to the observer's earliest onset. `--review-max-frames` (default 36) caps a window; over the cap it keeps a consecutive block with the nominated frame and most of the frames before it. In this version the second look is saved and reported, but the candidate ranking and judge do not use it, so a run with the flag can be compared directly with the observer passes from the same run.
+
 Useful flags: `--broad-fps`, `--focused-fps`, `--focus-start`, `--focus-end`, `--subject`, `--model`, `--mock`, `--resume`, `--max-duration`, `--max-frames`.
 
 `--subject "QB, 18, Brown Jersey with White pants"` tells every pass who to watch. Repeat the flag to name other players so they are not confused with the first. The line is an identity, not an injury finding. A changed subject on `--resume` changes the observer's fingerprint, so the observer runs again.
@@ -112,6 +114,8 @@ runs/<run-id>/
   invocations.jsonl
   usage.jsonl
   prompts/
+  second_look.json           # with --second-look
+  second_look/               # review frames, crop sheets, outlined context frames, review_manifest.json
 ```
 
 `run_config.json` holds the latest invocation. `invocations.jsonl` adds one line per invocation with its status, which stages ran or were reused, and usage totals. `usage.jsonl` has one row per model call in the latest invocation: stage, attempt, image count, input and output tokens when the provider reports them, and latency. Each model artifact records an `input_fingerprint`, the hash of the request that produced it.
@@ -149,12 +153,14 @@ Scoring compares saved artifacts with labels a person wrote from the frames. It 
      --output eval/scores.json
    ```
 
+When a run has `second_look.json`, the scorer adds a `second_look` row per angle, scored on the review frames. Set `playback_speed` to `null` when it is unknown, such as a replay filmed off a screen.
+
 For each angle and each observer pass, the scorer reports onset time error in seconds and frames, contact status, and the side of the first visible change. For each run it reports whether the leading candidate matches an optional mechanism label, how many judge claims cite frames outside their own frame list, and model calls, tokens, and latency from `usage.jsonl`. The onset is the earliest `onset` observation on that angle about the first `--subject`, or about a player marked `unclear`.
 
 ## Limits
 
 - Local clips of one play (one or more camera angles), command line only.
-- No player tracking, pose estimation, or training.
+- No player tracking, pose estimation, or training. The second-look crop box comes from the observer's reduced view, is padded, and stays fixed for the window.
 - The vision model sees individual frames when there are few of them, and labeled contact sheets when there are many. Original frames are kept either way.
 - Clips longer than 120 seconds are rejected unless you raise `--max-duration`.
 - A real reading of the reference clip requires the local file and `MODEL_API_KEY`. The mock path will not invent one.

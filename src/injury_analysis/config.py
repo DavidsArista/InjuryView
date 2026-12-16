@@ -59,6 +59,8 @@ class RunConfig(BaseModel):
     stage_images: str = "cited"
     subjects: list[str] = []
     clips: list[ClipSpec] = []
+    second_look: bool = False
+    review_max_frames: int = 36
 
     @model_validator(mode="after")
     def _check(self) -> "RunConfig":
@@ -76,6 +78,8 @@ class RunConfig(BaseModel):
             raise ValueError("Max duration must be positive")
         if self.max_frames < 1 or self.max_individual_images < 1:
             raise ValueError("Frame limits must be at least 1")
+        if self.review_max_frames < 1:
+            raise ValueError("review_max_frames must be at least 1")
         if self.frames_per_sheet < 1 or self.sheet_columns < 1:
             raise ValueError("Contact sheet layout must be positive")
         if self.provider not in {"openai", "anthropic", "muse"}:

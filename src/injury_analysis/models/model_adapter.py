@@ -45,7 +45,10 @@ class UsageRecorder:
     records: list[dict] = field(default_factory=list)
 
     def complete(self, request: ModelRequest) -> BaseModel:
-        attempt = 1 + sum(1 for record in self.records if record["stage"] == request.stage)
+        angle = _second_look_angle(request)
+        attempt = 1 + sum(
+            1 for record in self.records if record["stage"] == request.stage and record.get("angle") == angle
+        )
         started = time.perf_counter()
         error = None
         try:
@@ -55,9 +58,12 @@ class UsageRecorder:
             raise
         finally:
             usage = getattr(self.adapter, "last_usage", None) or {}
+            row = {"stage": request.stage}
+            if angle is not None:
+                row["angle"] = angle
             self.records.append(
                 {
-                    "stage": request.stage,
+                    **row,
                     "attempt": attempt,
                     "images": len(request.images),
                     "input_tokens": usage.get("input_tokens"),
@@ -66,6 +72,14 @@ class UsageRecorder:
                     "error": error,
                 }
             )
+
+
+def _second_look_angle(request: ModelRequest) -> str | None:
+    """Second-look calls run once per angle, so their usage rows name the angle."""
+    if request.stage != "second_look":
+        return None
+    angles = {frame.clip_id for frame in request.manifest.frames}
+    return angles.pop() if len(angles) == 1 else ""
 
 
 def complete_with_retry(adapter: ModelAdapter, request: ModelRequest, validate) -> tuple[BaseModel, list[ModelRequest]]:

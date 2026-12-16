@@ -13,6 +13,7 @@ import json
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from types import SimpleNamespace
 
 from pydantic import Field
 
@@ -27,6 +28,7 @@ from injury_analysis.models.schemas import (
     Observation,
     ObserverArtifact,
     Phase,
+    SecondLookArtifact,
 )
 from injury_analysis.video.frames import FrameManifest
 
@@ -36,7 +38,11 @@ _FRAME_REFERENCE = re.compile(r"\bf\d{3}\b")
 class AngleLabel(APIModel):
     video_sha256: str = Field(min_length=64, max_length=64, description="From `python -m injury_analysis fingerprint`.")
     angle: str = Field(default="", description="The --label used for this video, or empty for a single-clip run.")
-    playback_speed: float = Field(default=1.0, gt=0, description="1.0 for live speed. A slow-motion replay is below 1.")
+    playback_speed: float | None = Field(
+        default=1.0,
+        gt=0,
+        description="1.0 for live speed. A slow-motion replay is below 1. Null when unknown, such as a replay filmed off a screen.",
+    )
     onset_time_s: float | None = Field(
         default=None,
         description="Clip-relative seconds of the first visible movement change. Null when it cannot be seen.",
@@ -155,6 +161,10 @@ def score_run(run_dir: Path, annotations: AnnotationSet) -> tuple[list[AngleScor
     candidate = CandidateArtifact.model_validate_json((run_dir / "candidate_report.json").read_text())
     judge = JudgeArtifact.model_validate_json((run_dir / "judge_report.json").read_text())
     usage = _usage(run_dir)
+    stage_frames = {stage: manifest for stage in passes}
+    second_look = _second_look_pass(run_dir)
+    if second_look is not None:
+        passes["second_look"], stage_frames["second_look"] = second_look
 
     angle_rows: list[AngleScore] = []
     run_rows: list[RunScore] = []
@@ -163,7 +173,7 @@ def score_run(run_dir: Path, annotations: AnnotationSet) -> tuple[list[AngleScor
         for stage, report in passes.items():
             for clip in clips:
                 label = labels[clip.video_sha256]
-                onset = _onset(report.observations, clip.angle, manifest, subject)
+                onset = _onset(report.observations, clip.angle, stage_frames[stage], subject)
                 angle_rows.append(_angle_score(run_dir.name, event, stage, clip, label, onset))
         leading = candidate.candidates[0].category
         run_rows.append(
@@ -185,6 +195,18 @@ def score_run(run_dir: Path, annotations: AnnotationSet) -> tuple[list[AngleScor
             )
         )
     return angle_rows, run_rows
+
+
+def _second_look_pass(run_dir: Path):
+    """All second-look windows as one pass, scored against review frames. None when not run."""
+    path = run_dir / "second_look.json"
+    manifest_path = run_dir / "second_look" / "review_manifest.json"
+    if not path.is_file() or not manifest_path.is_file():
+        return None
+    artifact = SecondLookArtifact.model_validate_json(path.read_text())
+    review_manifest = FrameManifest.model_validate_json(manifest_path.read_text())
+    observations = [observation for window in artifact.windows for observation in window.report.observations]
+    return SimpleNamespace(observations=observations), review_manifest
 
 
 def summarize(angle_rows: list[AngleScore], run_rows: list[RunScore]) -> str:

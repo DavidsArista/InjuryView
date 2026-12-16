@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -28,6 +29,7 @@ from injury_analysis.models.schemas import (
     JudgeReport,
     ObserverArtifact,
     ObserverReport,
+    SecondLookArtifact,
 )
 from injury_analysis.models.validation import validate_observer
 from injury_analysis.provenance import file_sha256, request_fingerprint
@@ -37,6 +39,7 @@ from injury_analysis.stages.judge import run_judge
 from injury_analysis.stages.observer import build_observer_request, run_observer
 from injury_analysis.stages.materials import stage_manifest
 from injury_analysis.stages.report import render_report
+from injury_analysis.stages.second_look import probe_clip_sources, run_second_look
 from injury_analysis.video.contact_sheet import build_contact_sheets
 from injury_analysis.video.frames import ClipRecord, FrameManifest, extract_frames
 from injury_analysis.video.metadata import inspect_video
@@ -109,6 +112,31 @@ def run_pipeline(config: RunConfig, adapter: ModelAdapter | None = None) -> Pipe
         else:
             observer, observer_artifact = reused_observer
             stages["observer"] = "reused"
+
+        second_look: SecondLookArtifact | None = None
+        review_manifest: FrameManifest | None = None
+        if config.second_look:
+            logger.info("Running full-resolution second look")
+            second_look, review_manifest, second_requests = run_second_look(
+                recorder,
+                manifest,
+                observer,
+                output_dir,
+                probe_clip_sources(manifest, _videos_by_angle(config), config.max_duration_s),
+                video_name=video_name,
+                producer=producer,
+                model_name=model_name,
+                subjects=config.subjects,
+                max_frames=config.review_max_frames,
+            )
+            for window, requests in zip(second_look.windows, second_requests, strict=True):
+                _write_prompts(output_dir, requests, name=f"second_look_{_slug(window.clip_id or 'clip')}")
+            _write_model(output_dir / "second_look" / "review_manifest.json", review_manifest)
+            _write_model(output_dir / "second_look.json", second_look)
+            stages["second_look"] = "ran"
+        else:
+            # A run without the flag must not leave an earlier second look looking current.
+            (output_dir / "second_look.json").unlink(missing_ok=True)
 
         logger.info("Running candidate analysis")
         candidate_manifest = _stage_manifest(config, manifest, "candidate", _observation_frames(observer))
@@ -195,6 +223,8 @@ def run_pipeline(config: RunConfig, adapter: ModelAdapter | None = None) -> Pipe
                 "candidate": len(candidate_manifest.frames),
                 "judge": len(judge_manifest.frames),
             },
+            second_look=second_look,
+            review_manifest=review_manifest,
         )
         report_path = output_dir / "report.md"
         report_path.write_text(report)
@@ -568,16 +598,26 @@ def _stamp_judge(
     )
 
 
-def _write_prompts(output_dir: Path, requests: list[ModelRequest]) -> None:
+def _write_prompts(output_dir: Path, requests: list[ModelRequest], name: str | None = None) -> None:
     prompt_dir = output_dir / "prompts"
     prompt_dir.mkdir(parents=True, exist_ok=True)
-    stage = requests[0].stage
+    stage = name or requests[0].stage
     # Drop logs from an earlier invocation so every file matches the saved artifact.
     for stale in [prompt_dir / f"{stage}.txt", *prompt_dir.glob(f"{stage}_retry*.txt")]:
         stale.unlink(missing_ok=True)
     for index, request in enumerate(requests):
         suffix = "" if index == 0 else f"_retry{index}"
-        (prompt_dir / f"{request.stage}{suffix}.txt").write_text(render_prompt_log(request))
+        (prompt_dir / f"{stage}{suffix}.txt").write_text(render_prompt_log(request))
+
+
+def _videos_by_angle(config: RunConfig) -> dict[str, Path]:
+    if config.clips:
+        return {clip.label: clip.video_path for clip in config.clips}
+    return {"": config.video_path}
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_") or "clip"
 
 
 def _write_model(path: Path, model) -> None:

@@ -7,6 +7,7 @@ from injury_analysis.models.schemas import (
     JudgeArtifact,
     MechanismCategory,
     ObserverArtifact,
+    SecondLookArtifact,
     StatementKind,
 )
 from injury_analysis.stages.compare import PassComparison, compare_observations
@@ -23,6 +24,8 @@ def render_report(
     judge: JudgeArtifact,
     subjects: list[str] | None = None,
     stage_frames: dict[str, int] | None = None,
+    second_look: SecondLookArtifact | None = None,
+    review_manifest: FrameManifest | None = None,
 ) -> str:
     subject_lines = subjects or []
     comparison = compare_observations(observer, blind, manifest)
@@ -32,12 +35,17 @@ def render_report(
         _metadata_section(metadata, manifest, subject_lines),
         _timeline_section(observer, manifest, offset),
         _observation_section(observer, blind, manifest, offset),
+        *(
+            [_second_look_section(second_look, review_manifest, manifest, offset)]
+            if second_look is not None and review_manifest is not None
+            else []
+        ),
         _candidate_section(candidate, manifest, offset),
         _evidence_section(candidate, manifest, offset),
         _review_section(comparison, judge, manifest, offset, subject_lines),
         _disputed_section(judge),
         _conclusion_section(candidate, judge, manifest, offset),
-        _limitations_section(metadata, manifest, observer, blind, judge, stage_frames or {}),
+        _limitations_section(metadata, manifest, observer, blind, judge, stage_frames or {}, second_look),
     ]
     return "\n\n".join(sections).rstrip() + "\n"
 
@@ -159,6 +167,70 @@ def _observation_bullets(report: ObserverArtifact, manifest: FrameManifest, offs
         lines.append("")
         lines.append(f"Phases not covered by this pass: {missing}.")
     return lines
+
+
+def _second_look_section(
+    artifact: SecondLookArtifact,
+    review_manifest: FrameManifest,
+    manifest: FrameManifest,
+    offset: float | None,
+) -> str:
+    lines = [
+        "## 3b. Full-resolution second look",
+        "",
+        f"Producer: {artifact.producer} ({artifact.model_name}).",
+        "",
+        "Each window is every source frame around one moment on one angle, read in a fresh conversation "
+        "that saw only those frames and the subject line, not the observer's report. "
+        "These findings are not used by the candidate ranking or the judge in this version.",
+        "",
+    ]
+    if not artifact.windows:
+        lines.append("- No window was reviewed.")
+    for window in artifact.windows:
+        angle = window.clip_id or "clip"
+        crop = (
+            "whole frames"
+            if window.crop_box is None
+            else (
+                f"crop x {window.crop_box.x_min:.2f}–{window.crop_box.x_max:.2f}, "
+                f"y {window.crop_box.y_min:.2f}–{window.crop_box.y_max:.2f}"
+            )
+        )
+        source = "nominated by the observer" if window.window_source == "nominated" else "fallback from the observer's onset"
+        anchor = _cite([window.anchor_frame_id], manifest, offset)
+        trimmed = f" {window.trimmed_frames} edge frames left out by the frame cap." if window.trimmed_frames else ""
+        lines.append(f"### Angle {angle}")
+        lines.append("")
+        lines.append(
+            f"Window {_span(window.start_time_s, window.end_time_s, offset)}, "
+            f"{len(window.frame_ids)} consecutive source frames ({window.frame_ids[0]}–{window.frame_ids[-1]}), "
+            f"{crop}. Window {source}, anchored at {anchor}.{trimmed}"
+        )
+        lines.append("")
+        lines.append(window.report.summary)
+        lines.append("")
+        for observation in window.report.observations:
+            citations = _cite(observation.supporting_frame_ids, review_manifest, offset)
+            limitations = "; ".join(item.rstrip(".") for item in observation.visibility_limitations) or "none recorded"
+            lines.append(
+                f"- `{observation.observation_id}` {_kind(observation.statement_kind)} "
+                f"{_span(observation.start_time_s, observation.end_time_s, offset)} "
+                f"phase `{observation.phase.value}`, {observation.player}, "
+                f"{observation.body_region} ({observation.body_side.value}). "
+                f"{observation.visible_movement} "
+                f"Contact: `{observation.contact_status.value}`. "
+                f"Confidence: {observation.confidence.value}. "
+                f"Limitations: {limitations}. Frames: {citations}."
+            )
+        if window.report.phases_not_visible:
+            missing = ", ".join(phase.value for phase in window.report.phases_not_visible)
+            lines.append("")
+            lines.append(f"Phases not covered in this window: {missing}.")
+        lines.append("")
+    for note in artifact.angles_not_reviewed:
+        lines.append(f"- Not reviewed: {note}.")
+    return "\n".join(lines).rstrip()
 
 
 def _candidate_section(candidate: CandidateArtifact, manifest: FrameManifest, offset: float | None) -> str:
@@ -335,6 +407,7 @@ def _limitations_section(
     blind: ObserverArtifact,
     judge: JudgeArtifact,
     stage_frames: dict[str, int],
+    second_look: SecondLookArtifact | None = None,
 ) -> str:
     lines = [
         "## 9. Important limitations",
@@ -356,6 +429,16 @@ def _limitations_section(
                 f"- The {stage} stage saw {shown} of {total} extracted frames: the frames cited by earlier passes. "
                 "It could not check frames that no earlier pass cited."
             )
+    if second_look is not None:
+        lines.append(
+            "- The full-resolution second look covers only the window on each angle around one nominated moment. "
+            "A crop box comes from the observer's reduced view and can miss part of the player."
+        )
+        for window in second_look.windows:
+            for note in window.report.global_visibility_limitations:
+                lines.append(f"- Second look ({window.clip_id or 'clip'}) limitation: {note}")
+            for note in window.timestamp_adjustments:
+                lines.append(f"- Timestamp binding (second look, {window.clip_id or 'clip'}): {note}")
     if observer.producer == "mock":
         lines.append("- This run used the mock fixture model. It did not look at the pixels.")
     for note in observer.global_visibility_limitations:
