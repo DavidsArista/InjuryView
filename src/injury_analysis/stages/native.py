@@ -8,6 +8,7 @@ from injury_analysis.config import RunConfig
 from injury_analysis.constants import ASTRA_MODEL
 from injury_analysis.errors import RunStopped
 from injury_analysis.models.native import MAX_TURNS, NativeReport, NativeSession
+from injury_analysis.models.schemas import JudgedVerdict
 from injury_analysis.models.validation import mentioned_frame_ids
 from injury_analysis.video.native import VideoLibrary
 
@@ -22,9 +23,19 @@ def _render(result: NativeReport, library: VideoLibrary, session: NativeSession)
 
     verdict = result.final_verdict
     source = "Offline fixture · No live analysis" if session.config.mock else f"{ASTRA_MODEL} · {session.effort}"
+    source += " · Combined review" if session.combined else " · Investigator and independent judge"
     lines = ["# Native video review", "", source, "",
              "> These are possibilities based on visible movement. Video alone cannot establish a diagnosis.",
              "", "## Observed movement", "", verdict.observed_movement, ""]
+    if isinstance(verdict, JudgedVerdict):
+        lines.extend(["## Confidence by assessment", ""])
+        for label, assessment in (("Location", verdict.location), ("Mechanism", verdict.mechanism),
+                                  ("Possible structure", verdict.structure)):
+            value = "Undetermined"
+            if assessment.confidence:
+                value = f"{assessment.value} · {assessment.confidence.value} confidence"
+            lines.extend([f"**{label}** — {value}", "", assessment.rationale, "", cite(assessment.frame_ids), ""])
+        lines.extend(["**Severity** — Undetermined from video.", ""])
     if verdict.ranking:
         lead = verdict.ranking[0]
         comparison = {
@@ -68,15 +79,17 @@ def _render(result: NativeReport, library: VideoLibrary, session: NativeSession)
     return "\n".join(lines)
 
 
-def run_native_video(config: RunConfig, effort: str) -> float:
+def run_native_video(config: RunConfig, effort: str, *, combined: bool = False) -> float:
     directory = config.output_dir
     if not config.clips or config.max_frames < len(config.clips) or not math.isfinite(config.max_duration_s):
         raise RunStopped("Provide a finite duration limit and at least one frame per angle.")
     if directory.exists() and (not directory.is_dir() or any(directory.iterdir())):
         raise RunStopped("Use a new or empty output directory for a native video run.")
-    session = NativeSession(config, effort)
+    session = NativeSession(config, effort, combined=combined)
     directory.mkdir(parents=True, exist_ok=True)
     settings = dict(mode="native_video", model=ASTRA_MODEL, mock=config.mock, effort=effort,
+                    architecture="combined" if combined else "independent_judge",
+                    max_judge_attempts=0 if combined else 2,
                     max_frames=config.max_frames, max_turns=MAX_TURNS, max_cost_usd=config.max_cost_usd,
                     max_duration_s=config.max_duration_s, audio=False, subjects=config.subjects,
                     status="running")

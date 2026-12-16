@@ -7,6 +7,7 @@ from injury_analysis.models.schemas import (
     CandidateReport,
     ClaimVerdict,
     EvidenceReview,
+    JudgedVerdict,
     JudgeReport,
     MechanismCategory,
     NativeVerdict,
@@ -311,6 +312,20 @@ _NATIVE_INJURY_WORDS = re.compile(
 )
 
 
+def validate_native_investigation(review: EvidenceReview, shown: FrameManifest) -> list[str]:
+    errors = validate_review(review, shown, set())
+    cited = {frame for finding in review.findings for frame in finding.frame_ids}
+    errors.extend(_check_text_ids(review.limitations, cited))
+    hints = re.compile(
+        r"\b(?:injur(?:y|ies|ed)|diagnos\w*|ACL|PCL|MCL|LCL|Achilles|ligament\w*|"
+        r"menisc\w*|tendon\w*|hypothes\w*|rank(?:ed|ing)?|tear\w*|torn|ruptur\w*|strain\w*)\b",
+        re.IGNORECASE,
+    )
+    if any(hints.search(s) or _NATIVE_INJURY_WORDS.search(s) for s in _strings(review)):
+        errors.append("Give only visible movement and limitations. Omit injury labels, tissues and rankings.")
+    return errors
+
+
 def validate_native_verdict(
     verdict: NativeVerdict, shown: FrameManifest, review: EvidenceReview
 ) -> list[str]:
@@ -337,6 +352,20 @@ def validate_native_verdict(
             )
     known = shown.by_id().keys()
     cited = {frame_id for finding in findings for frame_id in finding.frame_ids}
+    if isinstance(verdict, JudgedVerdict):
+        for key in ("location", "mechanism", "structure"):
+            assessment = getattr(verdict, key)
+            ids = set(assessment.frame_ids)
+            if ids - known:
+                errors.append(f"{key} cites unknown frame IDs.")
+            if (assessment.value is None) != (assessment.confidence is None) or assessment.value == "":
+                errors.append(f"{key} requires both a value and confidence, or null for both.")
+            if assessment.value is not None and not ids & supported:
+                errors.append(f"{key} must cite a supported finding for an interpretation.")
+            errors.extend(_check_text_ids(_strings(assessment), ids))
+            cited.update(ids)
+        if verdict.structure.value is not None and not verdict.ranking:
+            errors.append("Abstention requires an undetermined structure.")
     prose = _collect(verdict.model_dump(mode="json", exclude={"ranking"}))
     evidence_text = [*prose, *_strings(review)]
     names = set()

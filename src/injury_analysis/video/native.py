@@ -90,6 +90,7 @@ class VideoLibrary:
         self.probed = {}
         self.sources = {}
         self.history_bytes = 0
+        self.crops: dict[str, Crop] = {}
         self.calls = set()
         # No fixed-rate sampling stages in this mode. Each read has its own logged rate.
         self.manifest = FrameManifest(broad_fps=0, focused_fps=0, frames=[])
@@ -182,6 +183,8 @@ class VideoLibrary:
             if self.history_bytes >= 512 * 1024 * 1024:
                 raise RunStopped("Native video history reached the inline media limit.")
             results.append({"timestamp_seconds": frame.time_s, "image_url": url})
+            if options.crop:
+                self.crops[frame_id] = options.crop
             self.manifest.frames.append(FrameRecord(
                 frame_id=frame_id, clip_id=clip.clip_id, path=relative, width=size.width, height=size.height,
                 source_frame_index=frame.source_frame_index, pts_s=frame.pts_s,

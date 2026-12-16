@@ -282,6 +282,19 @@ class NativeVerdict(APIModel):
     evidence_needed: list[str] = Field(description="Most useful missing observation first, with what it would resolve.")
 
 
+class VisualAssessment(APIModel):
+    value: str | None = Field(description="Short visual interpretation, or null if undetermined.")
+    confidence: Confidence | None = Field(description="Confidence in this interpretation, null if undetermined.")
+    rationale: str = Field(min_length=1)
+    frame_ids: list[str] = Field(min_length=1)
+
+
+class JudgedVerdict(NativeVerdict):
+    location: VisualAssessment
+    mechanism: VisualAssessment
+    structure: VisualAssessment
+
+
 class JudgeArtifact(JudgeReport):
     final_verdict: FinalVerdict | None = None
     producer: Producer

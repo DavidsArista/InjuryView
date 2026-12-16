@@ -117,7 +117,7 @@ def test_native_sdk_round_trip(monkeypatch, synthetic_video, tmp_path, assessmen
         return _reply([{"type": "message", "content": [{"type": "output_text", "text": json.dumps(result)}]}])
 
     _install(monkeypatch, handle)
-    assert main(_args(synthetic_video, tmp_path)) == 0
+    assert main(_args(synthetic_video, tmp_path) + ["--combined"]) == 0
     assert len(bodies) == 3 + int(correct)
     manifest = FrameManifest.model_validate_json((tmp_path / "decision_manifest.json").read_text())
     assert len(manifest.frames) == 12
@@ -273,7 +273,8 @@ def test_hypotheses_must_be_distinct_qualified_and_grounded(tmp_path, synthetic_
     assert errors({**first, "frame_ids": ["f001", "f999"]})
 
 
-@pytest.mark.parametrize("mode", ["initial_budget", "shared_budget", "missing_usage", "transport", "turn_limit"])
+@pytest.mark.parametrize("mode", ["initial_budget", "shared_budget", "combined_budget", "missing_usage",
+                                  "transport", "turn_limit"])
 def test_fail_closed(monkeypatch, tmp_path, synthetic_video, capsys, mode):
     calls = []
 
@@ -286,10 +287,141 @@ def test_fail_closed(monkeypatch, tmp_path, synthetic_video, capsys, mode):
         return _reply([metadata], usage=mode != "missing_usage")
 
     _install(monkeypatch, handle)
-    limit = {"initial_budget": "0.01", "shared_budget": "0.50"}.get(mode, "5")
-    assert main(_args(synthetic_video, tmp_path) + ["--max-cost-usd", limit]) == 2
+    limit = {"initial_budget": "0.01", "shared_budget": "0.80", "combined_budget": "0.50"}.get(mode, "5")
+    flags = ["--combined"] if mode == "combined_budget" else []
+    assert main(_args(synthetic_video, tmp_path) + flags + ["--max-cost-usd", limit]) == 2
     assert len(calls) == {"initial_budget": 0, "turn_limit": 8}.get(mode, 1)
     assert "do-not-log-this" not in capsys.readouterr().err
     settings = json.loads((tmp_path / "run_config.json").read_text())
     assert settings["status"] == "stopped"
     assert not (tmp_path / "report.md").exists()
+
+
+def _answer(data):
+    return [{"type": "message", "content": [{"type": "output_text", "text": json.dumps(data)}]}]
+
+
+def _decision():
+    return {
+        "observed_movement": "The heel lowers.",
+        "location": dict(value="Left ankle", confidence="high", rationale="The left foot is visible.",
+                         frame_ids=["f001"]),
+        "mechanism": dict(value="Heel lowering", confidence="moderate", rationale="The angle changes.",
+                          frame_ids=["f001", "f002"]),
+        "structure": dict(value=None, confidence=None, rationale="The view is obstructed.", frame_ids=["f002"]),
+        "ranking": [_hypothesis(name="Possible ankle sprain", frame_ids=["f001", "f002"])],
+        "rationale": "The heel lowers in f001, though contact could explain it.",
+        "evidence_sufficiency": "suggestive",
+        "rejected_assumptions": [], "unresolved_questions": [],
+        "evidence_needed": ["A closer view of foot placement would clarify contact."],
+    }
+
+
+@pytest.mark.parametrize("mode", ["ok", "abstain", "correction", "hint", "over_budget", "missing_usage",
+                                  "bad_frame", "bad_confidence", "bad_structure", "bad_evidence"])
+def test_independent_native_judge(monkeypatch, tmp_path, synthetic_video, mode):
+    investigations, judges, estimates = [], [], []
+
+    def handle(request):
+        data = json.loads(request.content)
+        assert data["model"] == ASTRA_MODEL
+        assert data["reasoning"] == {"effort": "high"}
+        assert synthetic_video.name not in request.content.decode()
+        if "tools" in data:
+            investigations.append(data)
+            schema = data["text"]["format"]["schema"]
+            assert set(schema["properties"]) == {"findings", "limitations"}
+            assert "ranking" not in json.dumps(schema)
+            if len(investigations) == 1:
+                return _reply([
+                    dict(type="reasoning", id="rs_1", encrypted_content="private-history", summary=[]),
+                    _read(), _read(call="crop", frames={"fps": 2, "crop": dict(x=5, y=6, width=100, height=90)}),
+                ])
+            evidence = dict(findings=[dict(claim="The heel lowers.", verdict="directly_supported",
+                                           rationale="The foot stays down.", frame_ids=["f001", "f002"])],
+                            limitations=["Partly blocked."])
+            if mode == "hint":
+                evidence["limitations"] = ["Possible MCL involvement."]
+            if mode == "bad_evidence" or (mode == "correction" and len(investigations) == 2):
+                evidence["final_verdict"] = {"ranking": ["private-pick"]}
+            return _reply(_answer(evidence))
+
+        assert "private-history" not in request.content.decode()
+        assert "private-pick" not in request.content.decode()
+        assert "previous_response_id" not in data and "include" not in data
+        assert "video_read_call" not in request.content.decode()
+        assert data["text"]["format"]["name"] == "native_judge"
+        assert data["text"]["format"]["strict"]
+        if request.url.path.endswith("/input_tokens"):
+            estimates.append(data)
+            tokens = 60000 if mode == "over_budget" else 7000
+            return httpx2.Response(200, json={"input_tokens": tokens})
+        judges.append(data)
+        assert data["store"] is False
+        if len(judges) == 1:
+            assert len(data["input"]) == 1
+        else:
+            assert data["input"][0] == judges[0]["input"][0]
+            assert data["input"][-2]["role"] == "assistant"
+            assert "Correct the report" in data["input"][-1]["content"]
+        verdict = _decision()
+        if mode == "abstain":
+            verdict.update(ranking=[], evidence_sufficiency="inconclusive",
+                           rationale="Ordinary movement could explain the heel position.")
+        if mode == "bad_frame" or (mode == "correction" and len(judges) == 1):
+            verdict["mechanism"]["frame_ids"] = ["f999"]
+        if mode == "bad_confidence":
+            verdict["structure"]["confidence"] = "high"
+        if mode == "bad_structure":
+            verdict["structure"]["value"] = "Torn ligament"
+            verdict["structure"]["confidence"] = "low"
+        return _reply(_answer(verdict), usage=mode != "missing_usage")
+
+    _install(monkeypatch, handle)
+    args = _args(synthetic_video, tmp_path) + ["--subject", "Runner in white"]
+    if mode == "over_budget":
+        # The judge alone fits this limit. Including the earlier two generations exceeds it.
+        args += ["--max-cost-usd", "1.00"]
+    ok = mode in ("ok", "abstain", "correction")
+    assert main(args) == (0 if ok else 2)
+    settings = json.loads((tmp_path / "run_config.json").read_text())
+    assert settings["architecture"] == "independent_judge"
+    assert settings["status"] == ("completed" if ok else "stopped")
+    assert (tmp_path / "report.md").exists() == ok
+    assert (tmp_path / "native_report.json").exists() == ok
+    if mode in ("hint", "bad_evidence"):
+        assert len(investigations) == 3 and not judges and not estimates
+        assert not (tmp_path / "native_evidence.json").exists()
+        return
+    rows = [json.loads(line) for line in (tmp_path / "usage.jsonl").read_text().splitlines()]
+    assert len(investigations) == 2 + int(mode == "correction")
+    assert [r["stage"] for r in rows] == (["native_investigator"] * len(investigations)
+                                         + ["native_judge"] * len(estimates))
+    if mode == "over_budget":
+        assert not judges and len(estimates) == 1 and not rows[-1]["generation_started"]
+        assert settings["known_estimated_cost_usd"] == pytest.approx(0.20)
+        return
+    assert len(judges) == len(estimates) == (1 if mode in ("ok", "abstain", "missing_usage") else 2)
+    if not ok:
+        return
+    content = judges[0]["input"][0]["content"]
+    assert "Runner in white" in content[-1]["text"] and "The heel lowers." in content[-1]["text"]
+    assert "ranking" not in content[-1]["text"] and "final_verdict" not in content[-1]["text"]
+    assert len(content) == 13
+    for index, key in enumerate(["f001", "f005", "f002", "f003", "f006", "f004"]):
+        label, image = content[2 * index:2 * index + 2]
+        assert label["text"].startswith(f"{key} clip ")
+        assert ("crop x=5 y=6" in label["text"]) == (key in {"f005", "f006"})
+        assert image["type"] == "input_image" and image["detail"] == "high"
+        assert base64.b64decode(image["image_url"].split(",")[1]) == (tmp_path / f"frames/{key}.jpg").read_bytes()
+    assert settings["known_estimated_cost_usd"] == pytest.approx(len(rows) * 0.10)
+    report = (tmp_path / "report.md").read_text()
+    assert "Left ankle · high confidence" in report and "Heel lowering · moderate confidence" in report
+    assert "**Possible structure** — Undetermined" in report
+    assert "private-" not in (tmp_path / "judge_prompt.txt").read_text()
+    assert "base64," not in (tmp_path / "judge_prompt.txt").read_text()
+    final = json.loads((tmp_path / "native_report.json").read_text())["final_verdict"]
+    if mode == "abstain":
+        assert final["ranking"] == [] and "No supported injury hypothesis" in report
+    else:
+        assert final == _decision() and "Possible ankle sprain" in report

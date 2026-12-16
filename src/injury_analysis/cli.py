@@ -139,7 +139,9 @@ def build_parser() -> argparse.ArgumentParser:
     native.add_argument("--label", action="append", help="One name per angle, required for multiple videos")
     native.add_argument("--subject", action="append", help="Player to follow, then optional other players")
     native.add_argument("--output", required=True, type=Path, help="New or empty run directory")
-    native.add_argument("--effort", choices=("low", "medium", "high", "xhigh", "max"), default="medium")
+    native.add_argument("--combined", action="store_true", help="Use the original single-context review for comparison")
+    native.add_argument("--effort", choices=("low", "medium", "high", "xhigh", "max"),
+                        help="Reasoning effort for both stages (high by default, medium with --combined)")
     native.add_argument("--max-cost-usd", type=float, default=5.0, help="Estimated spend limit across all turns")
     native.add_argument("--max-duration", type=float, default=120, help="Maximum seconds per video")
     native.add_argument("--max-frames", type=int, default=180, help="Total frames including repeat reads")
@@ -235,7 +237,8 @@ def main(argv: list[str] | None = None) -> int:
                 max_duration_s=args.max_duration, max_frames=args.max_frames, max_cost_usd=args.max_cost_usd,
                 subjects=args.subject or [], mock=args.mock,
             )
-            spent = run_native_video(config, args.effort)
+            effort = args.effort or ("medium" if args.combined else "high")
+            spent = run_native_video(config, effort, combined=args.combined)
             print(f"Estimated API spend for this invocation: ${spent:.4f}")
             print(config.output_dir / "report.md")
             return 0

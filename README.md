@@ -57,9 +57,21 @@ include the supporting frames. A visible movement can be clear even when its cau
 
 ## Native video with Astra
 
-Use `native-video` to test GPT-6.3 Astra on its own. It starts a fresh investigation without
-Muse, preliminary rankings or saved observations. Astra can request new time ranges, sampling
-rates and crops with [client-side video reads](https://developers.openai.com/api/docs/guides/tools-video-understanding#read-video-in-your-app).
+`native-video` uses GPT-6.3 Astra High in two separate contexts by default.
+
+1. The investigator requests time ranges, sampling rates and crops with
+   [client-side video reads](https://developers.openai.com/api/docs/guides/tools-video-understanding#read-video-in-your-app).
+   It records observations and limitations for each angle. Its response schema excludes rankings and verdicts.
+2. A fresh judge sees the subject description, validated observations and every sampled JPEG,
+   grouped by angle and ordered by time. It can challenge the observations, compare explanations
+   and abstain. The tool history, investigator reasoning and earlier reports stay out of its input.
+   Both stages use the same model and images, so they can share errors.
+
+Use `--effort` to set reasoning effort for both stages. For the original single-context workflow,
+use `--combined` (default effort medium). For a paired comparison, run the same clips and subjects
+in separate output directories with `--effort high` on both. Compare side and region, mechanism,
+structure, abstentions and high-confidence errors against independently documented outcomes when
+available. Use `run_config.json` for elapsed time and spend. Each run can select different frames.
 
 Try the synthetic clip above first. This command uses FFmpeg locally and a scripted fixture.
 It makes no API calls.
@@ -77,7 +89,7 @@ python -m injury_analysis native-video \
   --video data/raw/side.mp4 --label side \
   --video data/raw/front.mp4 --label front \
   --subject "Ball carrier wearing white pants and a dark helmet" \
-  --effort medium --max-cost-usd 5 --output runs/native-01
+  --effort high --max-cost-usd 5 --output runs/native-01
 ```
 
 - Use one label per video when supplying multiple angles. Each clip has its own playback clock.
@@ -86,17 +98,20 @@ python -m injury_analysis native-video \
   metadata and requested JPEG frames, which can reveal player identity. The app uses
   `store=false` and replays prior results within this investigation.
 - The defaults allow 120 seconds per clip, 180 frames across all reads including repeats
-  (`--max-frames`), and eight model turns including the answer. Astra may sample only part of
+  (`--max-frames`), and eight investigator turns including the evidence report. The independent
+  judge gets a separate generation. Astra may sample only part of
   each clip. A request that exceeds the frame allowance gets a message to narrow the read.
-- The $5 limit is an estimate. Each turn reserves for the full conversation, uncompressed
-  image patches and up to 8,192 output tokens. After each generation the app uses returned
-  token counts and the same conservative rates as Pro. Replaying frames can add cost.
-  A report that fails validation gets one correction using the same frames if turns and
-  budget remain. A second failure, missing usage, provider failure or insufficient
-  remaining budget stops the run.
+- The estimated $5 budget covers both stages together. Each investigation turn reserves for the
+  conversation, uncompressed image patches, up to 8,192 output tokens and the judge's output
+  allowance. The judge resends images to OpenAI for input token counting and generation.
+  Its input cost can still exceed the remaining budget. Each stage can make one validation
+  correction with the same frames if turns and budget remain. The app uses returned token
+  counts and the same conservative rates as Pro. If either stage fails or the budget runs out,
+  the run stops without a final verdict.
 - Open `report.md` for observed movement, ranked injury hypotheses, evidence for and against each, and
   links to the exact frames. Each angle must have a cited finding. Review `native_report.json`
-  for the structured verdict, `video_reads.jsonl` for requests and frame IDs,
+  for the structured verdict, `native_evidence.json` and `judge_prompt.txt` for the independent
+  judge's inputs, `video_reads.jsonl` for requests and frame IDs,
   `decision_manifest.json` for source timestamps, and `usage.jsonl` for live estimates.
   A stopped run can contain prepared frames that never reached the model. Check
   `run_config.json` for completion. The existing multi-stage `score` and `--judges-only`
@@ -110,6 +125,7 @@ footage distinguishes them. In `native_report.json`, read these fields under `fi
 | Field | Meaning |
 | --- | --- |
 | `observed_movement` | Summary of visible movement. The per-angle findings link to frames. |
+| `location`, `mechanism`, `structure` | Independent judge only. Each includes a value, confidence, rationale and frame IDs. An unresolved level has null value and confidence. The report leaves severity undetermined. |
 | `ranking` | Injury hypotheses in order of visual support. An empty list means the model abstained. |
 | `evidence_sufficiency` | How well the footage distinguishes the first possibility from the strongest alternative, including ordinary movement during contact. |
 | `rationale` | A comparison of the explanations and the key frames behind any visual preference. |
