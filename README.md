@@ -119,6 +119,45 @@ python -m injury_analysis native-video \
   `run_config.json` for completion. The existing multi-stage `score` and `--judges-only`
   commands require the separate observer and candidate artifacts produced by `analyze`.
 
+### Architecture B · Muse investigation and Astra judgment
+
+See the [four-replay comparison](eval/native-benchmark.md) for results and limitations.
+Add `--muse-investigator` to `native-video` to opt in. The default remains the two-stage
+Astra workflow (A). The older `--combined` mode is mutually exclusive with B.
+
+```bash
+python -m injury_analysis native-video --muse-investigator --mock \
+  --video data/fixtures/synthetic.mp4 --output runs/muse-native-mock
+```
+
+Removing `--mock` starts a **paid** run. Use a fresh output directory and set
+`MODEL_API_KEY` (or `MUSE_API_KEY`) and `OPENAI_API_KEY`. Both providers receive the
+subject description and angle labels. Meta receives the overview images. OpenAI receives
+all selected images and validated observations. Video files and sound stay local.
+Use neutral labels. Identifying details can still appear in the pixels.
+
+1. FFmpeg samples up to 24 overview images across the angles. Muse Spark 1.3 describes
+   visible events and selects one frame per angle. The app validates observations,
+   coverage and frame references before continuing.
+2. Python divides up to 40 additional frames across the selected moments, sampling
+   1.7 seconds per angle where available. Short clips or low source rates can yield fewer.
+3. Astra High gets the overview and focused images in time order per angle, along with
+   the findings and limitations. Only Astra ranks injuries. It can request one closer
+   look at a supplied frame and its neighbors. This adds up to 16 images spanning
+   0.65 seconds, cropped to half the original width and height, and one more judge call.
+4. Both stages share `--max-cost-usd` (default $5 estimated). Each stage allows at most
+   one validation correction. The Astra input count includes images resent for a
+   follow-up. Missing usage, transport failure or exhausted budget stops the run.
+
+The total cannot exceed `--max-frames`. Allow at least two per angle. The overview
+and focus budgets are shared equally across up to 24 angles. `--effort` applies to Astra.
+The offline fixture exercises local sampling and report generation. Mock HTTP tests
+exercise optional close-ups, corrections and budget handling.
+
+Check `muse_scout.json` for the selections, `video_reads.jsonl` for the actual windows,
+`closeup.json` and `judge_followup.txt` for an optional request, and `usage.jsonl`
+for per-attempt estimates. The normal native report and frame links are unchanged.
+
 ### Reading the native verdict
 
 The native report separates what the camera shows from possible injuries and how well the

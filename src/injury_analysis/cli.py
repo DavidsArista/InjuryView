@@ -139,9 +139,12 @@ def build_parser() -> argparse.ArgumentParser:
     native.add_argument("--label", action="append", help="One name per angle, required for multiple videos")
     native.add_argument("--subject", action="append", help="Player to follow, then optional other players")
     native.add_argument("--output", required=True, type=Path, help="New or empty run directory")
-    native.add_argument("--combined", action="store_true", help="Use the original single-context review for comparison")
+    architecture = native.add_mutually_exclusive_group()
+    architecture.add_argument("--combined", action="store_true", help="Use the original single-context review")
+    architecture.add_argument("--muse-investigator", action="store_true",
+                              help="Send overview frames to Meta Muse and curated evidence to OpenAI Astra")
     native.add_argument("--effort", choices=("low", "medium", "high", "xhigh", "max"),
-                        help="Reasoning effort for both stages (high by default, medium with --combined)")
+                        help="Reasoning effort for Astra (high by default, medium with --combined)")
     native.add_argument("--max-cost-usd", type=float, default=5.0, help="Estimated spend limit across all turns")
     native.add_argument("--max-duration", type=float, default=120, help="Maximum seconds per video")
     native.add_argument("--max-frames", type=int, default=180, help="Total frames including repeat reads")
@@ -238,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
                 subjects=args.subject or [], mock=args.mock,
             )
             effort = args.effort or ("medium" if args.combined else "high")
-            spent = run_native_video(config, effort, combined=args.combined)
+            spent = run_native_video(config, effort, combined=args.combined, muse_investigator=args.muse_investigator)
             report = config.output_dir / "report.md"
             print(report.read_text().removeprefix("# "))
             print(f"Estimated API spend for this invocation: ${spent:.4f}")

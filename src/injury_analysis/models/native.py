@@ -135,6 +135,11 @@ def _decode(output: list[dict], schema: type[_Response]) -> _Response:
 
 def _parse(output: list[dict], library: VideoLibrary, *, combined: bool = True) -> NativeEvidence:
     result = _decode(output, NativeReport if combined else NativeEvidence)
+    _check_evidence(result, library)
+    return result
+
+
+def _check_evidence(result: NativeEvidence, library: VideoLibrary) -> None:
     manifest = library.manifest
     if isinstance(result, NativeReport):
         errors = validate_native_verdict(result.final_verdict, manifest, result.review())
@@ -146,27 +151,34 @@ def _parse(output: list[dict], library: VideoLibrary, *, combined: bool = True) 
     covered = {by_id[f].clip_id for item in result.findings for f in item.frame_ids}
     if covered != {clip.clip_id for clip in manifest.clips}:
         raise RunStopped("Native review must inspect and cite each supplied angle.")
-    return result
 
 
 def _judged_report(output: list[dict], evidence: NativeEvidence, library: VideoLibrary) -> JudgedReport:
-    verdict = _decode(output, JudgedVerdict)
+    return _check_verdict(_decode(output, JudgedVerdict), evidence, library)
+
+
+def _check_verdict(verdict: JudgedVerdict, evidence: NativeEvidence, library: VideoLibrary) -> JudgedReport:
     errors = validate_native_verdict(verdict, library.manifest, evidence.review())
     if errors:
         raise RunStopped("Native judge validation failed. " + " ".join(errors))
     return JudgedReport(findings=evidence.findings, limitations=evidence.limitations, final_verdict=verdict)
 
 
-def _judge_request(library: VideoLibrary, evidence: NativeEvidence, subjects: list[str]) -> ModelRequest:
-    # Rebuild the request from an allowlist. Never forward tool history or model reasoning.
-    prompt = (subject_block(subjects) + "<native_evidence>\n"
-              + evidence.model_dump_json(include={"findings", "limitations"}) + "\n</native_evidence>")
+def _images(library: VideoLibrary) -> list[ImagePayload]:
     images = []
     for frame in sorted(library.manifest.frames, key=lambda f: (f.clip_id, f.time_s, f.source_frame_index)):
         crop = library.crops.get(frame.frame_id)
         view = f"crop x={crop.x} y={crop.y} w={crop.width} h={crop.height}" if crop else "full view"
         label = f"{frame.frame_id} {frame.clip_id} {frame.time_s:.6f}s {view}"
         images.append(ImagePayload(frame.path, library.directory / frame.path, label))
+    return images
+
+
+def _judge_request(library: VideoLibrary, evidence: NativeEvidence, subjects: list[str]) -> ModelRequest:
+    # Rebuild the request from an allowlist. Never forward tool history or model reasoning.
+    prompt = (subject_block(subjects) + "<native_evidence>\n"
+              + evidence.model_dump_json(include={"findings", "limitations"}) + "\n</native_evidence>")
+    images = _images(library)
     names = "\n".join(Path(c.video_path).name for c in library.manifest.clips)
     assert_safe_prompt("native_judge", JUDGE, prompt + "\n".join(i.label for i in images), names)
     return ModelRequest("native_judge", JUDGE, prompt, images, JudgedVerdict, library.manifest)

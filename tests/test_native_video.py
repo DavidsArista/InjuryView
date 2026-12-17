@@ -54,6 +54,7 @@ def _install(monkeypatch, handler):
         return OpenAI(**kwargs, http_client=httpx2.Client(transport=httpx2.MockTransport(handler)))
 
     monkeypatch.setattr("injury_analysis.models.native.OpenAI", client)
+    monkeypatch.setattr("injury_analysis.models.native_muse.OpenAI", client)
 
 
 @pytest.mark.parametrize(("assessment", "summary", "correct"), [
@@ -439,3 +440,94 @@ def test_independent_native_judge(monkeypatch, tmp_path, synthetic_video, mode):
         assert final == _decision() and "Possible ankle sprain" in report
         assert brief.startswith("# Possible ankle sprain\n\n" + final["ranking"][0]["support"])
         assert "Other explanations remain plausible" in brief
+
+
+@pytest.mark.parametrize("case", ["direct", "zoom", "zoom_retry", "limit", "bad_anchor", "blocked", "unknown_usage",
+                                   "low_budget", "judge_budget", "correction", "transport"])
+def test_muse_investigator(monkeypatch, synthetic_video, tmp_path, case):
+    from injury_analysis.constants import DEFAULT_MUSE_MODEL
+
+    scouts, judges = [], []
+
+    def handle(request):
+        body = json.loads(request.content)
+        assert synthetic_video.name not in request.content.decode()
+        if request.url.host == "api.meta.ai":
+            scouts.append(body)
+            assert body["model"] == DEFAULT_MUSE_MODEL
+            assert "ranking" not in json.dumps(body["response_format"])
+            if case == "transport":
+                return httpx2.Response(403, json={"error": {"message": "hidden provider content"}})
+            result = {"anchors": ["f999" if case == "bad_anchor" else "f002"],
+                      "findings": [dict(claim="The heel lowers.", verdict="directly_supported",
+                                        frame_ids=["f001", "f002"], rationale="The foot stays down.")],
+                      "limitations": ["Possible torn ACL."] if case == "blocked" else []}
+            response = dict(choices=[dict(index=0, finish_reason="stop",
+                                          message=dict(role="assistant", content=json.dumps(result)))])
+            if case != "unknown_usage":
+                response["usage"] = dict(prompt_tokens=2000, completion_tokens=1000, total_tokens=3000)
+            return httpx2.Response(200, json=response)
+        assert request.url.host == "api.openai.com"
+        if request.url.path.endswith("input_tokens"):
+            return httpx2.Response(200, json={"input_tokens": 80000 if case == "judge_budget" else 7000})
+        judges.append(body)
+        assert body["store"] is False and body["reasoning"]["effort"] == "high"
+        assert "tools" not in body
+        assert "anchors" not in body["input"][0]["content"][-1]["text"]
+        assert "The heel lowers." in body["input"][0]["content"][-1]["text"]
+        result = _decision()
+        if case == "limit" or (case.startswith("zoom") and len(judges) >= 2):
+            assert "decision" not in body["text"]["format"]["schema"]["properties"]
+            if case == "zoom_retry" and len(judges) == 2:
+                result["mechanism"]["frame_ids"] = ["f999"]
+            return _reply(_answer(result))
+        if case.startswith("zoom"):
+            result = dict(anchor_frame_id="f002", x_percent=100, y_percent=0)
+        if case == "correction" and len(judges) == 1:
+            result["location"]["frame_ids"] = ["f999"]
+        return _reply(_answer({"decision": result}))
+
+    _install(monkeypatch, handle)
+    monkeypatch.setenv("MUSE_API_KEY", "mock-muse")
+    args = _args(synthetic_video, tmp_path) + ["--muse-investigator"]
+    if case == "limit":
+        args += ["--max-frames", "10"]
+    if case in ("low_budget", "judge_budget"):
+        args += ["--max-cost-usd", "0.05" if case == "low_budget" else "1"]
+    ok = case in ("direct", "zoom", "zoom_retry", "limit", "correction")
+    assert main(args) == (0 if ok else 2)
+    settings = json.loads((tmp_path / "run_config.json").read_text())
+    assert settings["architecture"] == "muse_investigator"
+    assert settings["status"] == ("completed" if ok else "stopped")
+    assert (tmp_path / "report.md").exists() == ok
+    assert len(scouts) == (0 if case == "low_budget" else 2 if case in ("blocked", "bad_anchor") else 1)
+    assert len(judges) == {"zoom": 2, "correction": 2, "zoom_retry": 3}.get(case, int(ok))
+    rows = [json.loads(line) for line in (tmp_path / "usage.jsonl").read_text().splitlines()]
+    if case not in ("unknown_usage", "transport"):
+        assert settings["known_estimated_cost_usd"] == pytest.approx(.00675 * len(scouts) + .1 * len(judges))
+    if not ok:
+        return
+    assert sum(i["type"] == "image_url" for i in scouts[0]["messages"][1]["content"]) == (5 if case == "limit" else 24)
+    n = 10 if case == "limit" else 64
+    assert rows[1]["images"] == n
+    manifest = json.loads((tmp_path / "decision_manifest.json").read_text())
+    assert len(manifest["frames"]) == n + (16 if case.startswith("zoom") else 0)
+    if case.startswith("zoom"):
+        assert (tmp_path / "closeup.json").exists()
+        assert rows[2]["images"] == 80
+        assert "crop x=160 y=0 w=160 h=120" in json.dumps(judges[1]["input"])
+    if case in ("correction", "zoom_retry"):
+        assert "Correct the report" in judges[-1]["input"][-1]["content"]
+
+
+def test_muse_angles_and_shared_frame_limit(synthetic_video, tmp_path):
+    args = _args(synthetic_video, tmp_path) + ["--muse-investigator", "--mock", "--label", "side",
+                                             "--video", str(synthetic_video), "--label", "front"]
+    assert main(args + ["--max-frames", "3"]) == 2
+    assert main(args + ["--max-frames", "13"]) == 0
+    reads = list(map(json.loads, (tmp_path / "video_reads.jsonl").read_text().splitlines()))
+    assert [row["angle"] for row in reads] == ["side", "front", "side", "front"]
+    assert [len(row["frame_ids"]) for row in reads] == [3, 3, 4, 3]
+    assert not (tmp_path / "usage.jsonl").exists()
+    assert not (tmp_path / "closeup.json").exists()
+    assert "anchors" not in (tmp_path / "native_evidence.json").read_text()

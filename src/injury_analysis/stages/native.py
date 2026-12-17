@@ -5,9 +5,10 @@ import math
 import time
 
 from injury_analysis.config import RunConfig
-from injury_analysis.constants import ASTRA_MODEL
+from injury_analysis.constants import ASTRA_MODEL, DEFAULT_MUSE_MODEL
 from injury_analysis.errors import RunStopped
 from injury_analysis.models.native import MAX_TURNS, NativeReport, NativeSession
+from injury_analysis.models.native_muse import MuseSession, OVERVIEW, FOCUS, EXTRA
 from injury_analysis.models.schemas import JudgedVerdict, NativeVerdict
 from injury_analysis.models.validation import mentioned_frame_ids
 from injury_analysis.video.native import VideoLibrary
@@ -43,7 +44,10 @@ def _render_details(result: NativeReport, library: VideoLibrary, session: Native
 
     verdict = result.final_verdict
     source = "Offline fixture · No live analysis" if session.config.mock else f"{ASTRA_MODEL} · {session.effort}"
-    source += " · Combined review" if session.combined else " · Investigator and independent judge"
+    if isinstance(session, MuseSession):
+        source += f" · {DEFAULT_MUSE_MODEL} investigator and independent Astra judge"
+    else:
+        source += " · Combined review" if session.combined else " · Investigator and independent judge"
     lines = ["# Native video review", "", source, "",
              "> These are possibilities based on visible movement. Video alone cannot establish a diagnosis.",
              "", "## Observed movement", "", verdict.observed_movement, ""]
@@ -99,13 +103,15 @@ def _render_details(result: NativeReport, library: VideoLibrary, session: Native
     return "\n".join(lines)
 
 
-def run_native_video(config: RunConfig, effort: str, *, combined: bool = False) -> float:
+def run_native_video(config: RunConfig, effort: str, *, combined: bool = False, muse_investigator: bool = False) -> float:
     directory = config.output_dir
     if not config.clips or config.max_frames < len(config.clips) or not math.isfinite(config.max_duration_s):
         raise RunStopped("Provide a finite duration limit and at least one frame per angle.")
     if directory.exists() and (not directory.is_dir() or any(directory.iterdir())):
         raise RunStopped("Use a new or empty output directory for a native video run.")
-    session = NativeSession(config, effort, combined=combined)
+    if combined and muse_investigator:
+        raise RunStopped("Choose either a combined review or a Muse investigator.")
+    session = MuseSession(config, effort) if muse_investigator else NativeSession(config, effort, combined=combined)
     directory.mkdir(parents=True, exist_ok=True)
     settings = dict(mode="native_video", model=ASTRA_MODEL, mock=config.mock, effort=effort,
                     architecture="combined" if combined else "independent_judge",
@@ -113,6 +119,10 @@ def run_native_video(config: RunConfig, effort: str, *, combined: bool = False) 
                     max_frames=config.max_frames, max_turns=MAX_TURNS, max_cost_usd=config.max_cost_usd,
                     max_duration_s=config.max_duration_s, audio=False, subjects=config.subjects,
                     status="running")
+    if muse_investigator:
+        settings.update(architecture="muse_investigator", investigator=DEFAULT_MUSE_MODEL,
+                        max_turns=2, max_judge_attempts=3, overview_frames=OVERVIEW,
+                        focus_frames=FOCUS, extra_frames=EXTRA, max_additional_looks=1)
     path = directory / "run_config.json"
     path.write_text(json.dumps(settings, indent=2) + "\n")
     started = time.monotonic()

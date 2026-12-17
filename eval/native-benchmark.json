@@ -1,0 +1,275 @@
+[
+  {
+    "case": "Rodgers",
+    "history": {
+      "architecture": "combined",
+      "estimated_usd": 2.39734,
+      "wall_s": 126.917,
+      "first": "Possible left Achilles tendon rupture",
+      "confidence": "moderate",
+      "support": "suggestive",
+      "structure": null,
+      "report_sha256": "7ab847b17ce450316b36b8e33a833199f1b9463cf9ec575a33fafbffa9ba73c2",
+      "match": true
+    },
+    "candidate": {
+      "first": "Possible left Achilles tendon rupture",
+      "confidence": "moderate",
+      "support": "suggestive",
+      "structure": "Left Achilles tendon within the calf–Achilles unit",
+      "match": true,
+      "frames": 79,
+      "citations": 39,
+      "closeup": true,
+      "estimated_usd": 0.78346,
+      "wall_s": 122.146,
+      "muse": 0.02534,
+      "calls": 3,
+      "report_sha256": "7a6c41c33ad1246d334b65eb2fe0cb9f1cec6647e52f4300534a8cc8db4b1492",
+      "architecture": "muse_investigator",
+      "angles_and_windows": [
+        {
+          "label": "side",
+          "read": "overview",
+          "start_s": 0.0,
+          "end_s": 5.7057,
+          "frames": 12
+        },
+        {
+          "label": "front",
+          "read": "overview",
+          "start_s": 0.0,
+          "end_s": 3.069733,
+          "frames": 12
+        },
+        {
+          "label": "side",
+          "read": "focus",
+          "start_s": 2.019533,
+          "end_s": 3.719533,
+          "frames": 20
+        },
+        {
+          "label": "front",
+          "read": "focus",
+          "start_s": 0.0,
+          "end_s": 1.7,
+          "frames": 20
+        },
+        {
+          "label": "side",
+          "read": "closeup",
+          "start_s": 2.544533,
+          "end_s": 3.194533,
+          "frames": 15
+        }
+      ]
+    },
+    "reference_structure": "left Achilles",
+    "clips": [
+      {
+        "label": "side",
+        "sha256": "5967f31ba52114b650855e2ce1e66131f320723d7458bfc15566b2be22a714bf"
+      },
+      {
+        "label": "front",
+        "sha256": "a763db3e23df2ef4bd51e460567cbdb445ef4f50279a0b336acdd42c1d6be9f1"
+      }
+    ],
+    "subject": "Ball carrier in a white jersey, white pants, green socks and dark helmet"
+  },
+  {
+    "case": "Kraft",
+    "history": {
+      "architecture": "independent_judge",
+      "estimated_usd": 2.38125,
+      "wall_s": 132.265,
+      "first": "Possible left knee medial collateral ligament sprain",
+      "confidence": "low",
+      "support": "inconclusive",
+      "structure": null,
+      "report_sha256": "a99056ed2399fce1ae6c612d4e94f5fb6d957b1ba907f417bef12dd0e663ad3b",
+      "match": true
+    },
+    "candidate": {
+      "first": "Possible left anterior cruciate ligament (ACL) injury",
+      "confidence": "low",
+      "support": "inconclusive",
+      "structure": null,
+      "match": false,
+      "frames": 78,
+      "citations": 29,
+      "closeup": true,
+      "estimated_usd": 1.028881,
+      "wall_s": 125.523,
+      "muse": 0.032501,
+      "calls": 3,
+      "report_sha256": "64bbac7120cc9024cbaa5eb404f7c34a42e34f99cda91a40b1216ceae4c47a8c",
+      "architecture": "muse_investigator",
+      "angles_and_windows": [
+        {
+          "label": "broadcast",
+          "read": "overview",
+          "start_s": 0.0,
+          "end_s": 9.04099,
+          "frames": 24
+        },
+        {
+          "label": "broadcast",
+          "read": "focus",
+          "start_s": 2.525,
+          "end_s": 4.225,
+          "frames": 39
+        },
+        {
+          "label": "broadcast",
+          "read": "closeup",
+          "start_s": 0.816667,
+          "end_s": 1.4666670000000002,
+          "frames": 15
+        }
+      ]
+    },
+    "reference_structure": "left MCL",
+    "clips": [
+      {
+        "label": "broadcast",
+        "sha256": "462381a7e71a283b6b6e559f449c6ec78d4eab5f807f42c4e06dcfc7bc4b6420"
+      }
+    ],
+    "subject": "Ball carrier in a dark jersey with gold numbers, gold pants, dark socks and brown cleats"
+  },
+  {
+    "case": "Parsons",
+    "history": {
+      "architecture": "independent_judge",
+      "estimated_usd": 2.46339,
+      "wall_s": 171.813,
+      "first": "Possible left anterior cruciate ligament (ACL) injury",
+      "confidence": "low",
+      "support": "suggestive",
+      "structure": "Anterior cruciate ligament (ACL), tentatively favored",
+      "report_sha256": "f642450f76b7290ecfa6a5e90727b581ca0b85d1a30ccffc33287aab792743ba",
+      "match": true
+    },
+    "candidate": {
+      "first": "Possible left anterior cruciate ligament (ACL) injury",
+      "confidence": "low",
+      "support": "inconclusive",
+      "structure": null,
+      "match": true,
+      "frames": 79,
+      "citations": 29,
+      "closeup": true,
+      "estimated_usd": 1.41635775,
+      "wall_s": 131.126,
+      "muse": 0.02437775,
+      "calls": 4,
+      "report_sha256": "9740ff02343b2b1980ebb127b0bf077c0a1cc399c08c4ceff679e520e5f631d7",
+      "architecture": "muse_investigator",
+      "angles_and_windows": [
+        {
+          "label": "broadcast",
+          "read": "overview",
+          "start_s": 0.0,
+          "end_s": 7.933008,
+          "frames": 24
+        },
+        {
+          "label": "broadcast",
+          "read": "focus",
+          "start_s": 1.7833329999999998,
+          "end_s": 3.483333,
+          "frames": 40
+        },
+        {
+          "label": "broadcast",
+          "read": "closeup",
+          "start_s": 4.308333,
+          "end_s": 4.9583330000000005,
+          "frames": 15
+        }
+      ]
+    },
+    "reference_structure": "left ACL",
+    "clips": [
+      {
+        "label": "broadcast",
+        "sha256": "3a34ca1323bd81bd4aae8af8e70d139174d457426c987938769b0b6351affd39"
+      }
+    ],
+    "subject": "Defender in a white uniform with dark green number 1, yellow gloves and yellow cleats, initially engaged with orange number 69"
+  },
+  {
+    "case": "Purdy",
+    "history": {
+      "architecture": "independent_judge",
+      "estimated_usd": 3.2462,
+      "wall_s": 233.445,
+      "first": "Possible right elbow ulnar collateral ligament sprain",
+      "confidence": "low",
+      "support": "inconclusive",
+      "structure": null,
+      "report_sha256": "f44f78d728ef3e4f5f3cf4ec0e124c92bc084208fa2c16bf11ab963c7c25bd1b",
+      "match": true
+    },
+    "candidate": {
+      "first": "Possible right elbow ulnar collateral ligament sprain",
+      "confidence": "low",
+      "support": "inconclusive",
+      "structure": "Possible involvement of the medial elbow stabilizers, including the ulnar collateral ligament",
+      "match": true,
+      "frames": 64,
+      "citations": 31,
+      "closeup": false,
+      "estimated_usd": 0.9179535,
+      "wall_s": 145.715,
+      "muse": 0.0292035,
+      "calls": 3,
+      "report_sha256": "861766a0fad3ff53876d196683348237effb981e510ff7cdb7ecd32a1e17aeec",
+      "architecture": "muse_investigator",
+      "angles_and_windows": [
+        {
+          "label": "field",
+          "read": "overview",
+          "start_s": 0.0,
+          "end_s": 5.4054,
+          "frames": 12
+        },
+        {
+          "label": "elevated",
+          "read": "overview",
+          "start_s": 0.0,
+          "end_s": 5.566667,
+          "frames": 12
+        },
+        {
+          "label": "field",
+          "read": "focus",
+          "start_s": 1.418933,
+          "end_s": 3.118933,
+          "frames": 20
+        },
+        {
+          "label": "elevated",
+          "read": "focus",
+          "start_s": 0.5499999999999999,
+          "end_s": 2.25,
+          "frames": 20
+        }
+      ]
+    },
+    "reference_structure": "right elbow UCL",
+    "clips": [
+      {
+        "label": "field",
+        "sha256": "762f96726d056ad4df614d1006e8571df7bba411af860e3c7dd18eee18eaa089"
+      },
+      {
+        "label": "elevated",
+        "sha256": "1b7fb3d2b3f74b1746b12c88d4bce6bd7a725fba13051ff36fb16b3f4569892c"
+      }
+    ],
+    "subject": "Quarterback wearing white number 13, a gold helmet and gold pants, initially holding the football"
+  }
+]
