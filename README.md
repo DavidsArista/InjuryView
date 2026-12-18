@@ -119,6 +119,40 @@ python -m injury_analysis native-video \
   `run_config.json` for completion. The existing multi-stage `score` and `--judges-only`
   commands require the separate observer and candidate artifacts produced by `analyze`.
 
+### Architecture A+ · Muse preparation and two Astra reviews
+
+Use `--a-plus` to prepare the footage before running Architecture A with its existing
+investigator and independent judge prompts. A remains the default. Choose one of
+`--a-plus`, `--muse-investigator` or `--combined` per invocation.
+
+```bash
+python -m injury_analysis native-video --a-plus --mock \
+  --video data/fixtures/synthetic.mp4 --output runs/a-plus-mock
+```
+
+The mock uses a scripted midpoint and makes no API calls. For a paid run, omit
+`--mock`, supply a new output directory and set `OPENAI_API_KEY` plus `MUSE_API_KEY`
+or `MODEL_API_KEY`. Use neutral labels such as `play` and `later-walk` for separate
+clips. Describe the player with `--subject` and leave the outcome out of the input.
+
+1. Meta Muse receives up to 40 silent preview frames total, divided across clips.
+   It selects event and reaction frames and flags obstructions and diagnostic text.
+   These previews can contain the original captions. One selection correction is allowed.
+2. FFmpeg keeps 10 seconds before and 20 seconds after the event where available.
+   It extends through two seconds after the last identified reaction when needed.
+   With no visible event the whole clip stays. Each clip keeps a separate clock.
+   The local encode removes audio, subtitles and source metadata, masks flagged diagnostic
+   captions and preserves the selected frames at their original timing. Names and ordinary
+   scoreboard graphics stay visible. Unsafe masks stop the run. Sampling can miss brief
+   captions or movements. Inspect the prepared clips before treating a test as blind.
+3. Astra receives its own frame budget (`--max-frames`, default 180), subject and labels.
+   The preparation selections and quality warnings stay out of both Astra prompts.
+   All three stages share the estimated `--max-cost-usd` limit. The default is $5.
+4. See `preparation/plan.json` for source hashes, offsets, selections and warnings,
+   and `preparation/angle1.mp4` etc. for the prepared inputs. Add each clip's
+   `source_start_s` to its prepared timestamps to locate frames in the original.
+   The summary flags limited lead-in, missing reactions and short follow-up.
+
 ### Architecture B · Muse investigation and Astra judgment
 
 See the [four-replay comparison](eval/native-benchmark.md) for results and limitations.

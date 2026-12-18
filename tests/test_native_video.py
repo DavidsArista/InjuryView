@@ -531,3 +531,95 @@ def test_muse_angles_and_shared_frame_limit(synthetic_video, tmp_path):
     assert not (tmp_path / "usage.jsonl").exists()
     assert not (tmp_path / "closeup.json").exists()
     assert "anchors" not in (tmp_path / "native_evidence.json").read_text()
+
+
+@pytest.mark.parametrize("case", ["ok", "bad_id", "unsafe", "low_budget", "no_onset", "retry"])
+def test_a_plus_isolated_preparation(monkeypatch, tmp_path, synthetic_video, case):
+    muse, astra = [], []
+
+    def handle(request):
+        body = json.loads(request.content)
+        assert synthetic_video.name not in request.content.decode()
+        if request.url.host == "api.meta.ai":
+            muse.append(body)
+            assert "ranking" not in json.dumps(body["response_format"])
+            assert sum(i["type"] == "image_url" for i in body["messages"][1]["content"]) == 40
+            invalid = case == "bad_id" or (case == "retry" and len(muse) == 1)
+            selection = dict(anchor="f999" if invalid else "f001", event_visible=case != "no_onset",
+                             reaction_visible=True, last_reaction="f039", obstructed=True,
+                             masks=[dict(left=0, top=0, right=20, bottom=15)], unsafe_caption=case == "unsafe")
+            message = dict(role="assistant", content=json.dumps(dict(selections=[selection])))
+            return httpx2.Response(200, json=dict(choices=[dict(index=0, finish_reason="stop", message=message)],
+                                                  usage=dict(prompt_tokens=2000, completion_tokens=1000)))
+        assert request.url.host == "api.openai.com"
+        assert "last_reaction" not in request.content.decode()
+        assert "unsafe_caption" not in request.content.decode()
+        assert "f039" not in request.content.decode()
+        if request.url.path.endswith("input_tokens"):
+            return httpx2.Response(200, json={"input_tokens": 7000})
+        astra.append(body)
+        if len(astra) == 1:
+            return _reply([_read()])
+        if len(astra) == 2:
+            evidence = dict(findings=[dict(claim="The heel lowers.", verdict="directly_supported",
+                                           rationale="The foot stays down.", frame_ids=["f001", "f002"])],
+                            limitations=[])
+            return _reply(_answer(evidence))
+        assert "tools" not in body
+        return _reply(_answer(_decision()))
+
+    _install(monkeypatch, handle)
+    monkeypatch.setenv("MUSE_API_KEY", "mock-muse")
+    args = _args(synthetic_video, tmp_path) + ["--a-plus", "--max-frames", "4"]
+    if case == "low_budget":
+        args += ["--max-cost-usd", "0.05"]
+    ok = case in ("ok", "no_onset", "retry")
+    assert main(args) == (0 if ok else 2)
+    assert len(muse) == (0 if case == "low_budget" else 2 if case in ("bad_id", "retry") else 1)
+    assert len(astra) == (3 if ok else 0)
+    settings = json.loads((tmp_path / "run_config.json").read_text())
+    assert settings["architecture"] == "a_plus"
+    assert settings["status"] == ("completed" if ok else "stopped")
+    assert settings["known_estimated_cost_usd"] == pytest.approx(.00675 * len(muse) + .1 * len(astra))
+    if ok:
+        record = json.loads((tmp_path / "preparation/plan.json").read_text())["clips"][0]
+        assert record["frame_count"] == 60
+        assert (record["event_s"] is None) == (case == "no_onset")
+        assert "Footage quality" in (tmp_path / "report.md").read_text()
+        with Image.open(tmp_path / "frames/f001.jpg") as frame:
+            assert max(frame.getpixel((25, 20))) < 10
+
+
+def test_a_plus_keeps_late_reaction_and_removes_audio(tmp_path):
+    video = tmp_path / "original.mp4"
+    run_command(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=2",
+                 "-f", "lavfi", "-i", "anullsrc", "-t", "60", "-metadata", "title=hidden", str(video)])
+    from injury_analysis.models.native_plus import Selection, _encode
+
+    source = VideoLibrary(RunConfig(video_path=video, output_dir=tmp_path, mock=True,
+                                    clips=[ClipSpec(video_path=video, label="side")]))
+    source.respond(_read(start_seconds=0, end_seconds=60, frames=dict(fps=1)))
+    item = Selection(anchor="f016", event_visible=True, reaction_visible=True, last_reaction="f046",
+                     obstructed=False, masks=[], unsafe_caption=False)
+    path = tmp_path / "prepared.mp4"
+    record = _encode(source, "angle1", item, path)
+    assert record["source_start_s"] == 5 and record["source_last_s"] == 47
+    metadata = run_command(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)])
+    streams = json.loads(metadata)["streams"]
+    assert [s["codec_type"] for s in streams] == ["video"]
+    assert int(streams[0]["nb_frames"]) == 85 and "hidden" not in metadata
+
+
+def test_a_plus_separate_clocks_and_unchanged_astra_prompts(tmp_path, synthetic_video):
+    args = ["native-video", "--mock", "--video", str(synthetic_video), "--label", "play",
+            "--video", str(synthetic_video), "--label", "later-walk"]
+    for name, option in [("a", []), ("plus", ["--a-plus"])]:
+        assert main(args + option + ["--output", str(tmp_path / name)]) == 0
+    plus = tmp_path / "plus"
+    clips = json.loads((plus / "preparation/plan.json").read_text())["clips"]
+    assert [v["label"] for v in clips] == ["play", "later-walk"]
+    assert [v["selection"]["anchor"] for v in clips] == ["f011", "f031"]
+    assert all(v["source_start_s"] == 0 and v["frame_count"] == 60 for v in clips)
+    assert not (plus / "usage.jsonl").exists()
+    for filename in ["native_prompt.txt", "judge_prompt.txt"]:
+        assert (plus / filename).read_text() == (tmp_path / "a" / filename).read_text()

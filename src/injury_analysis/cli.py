@@ -140,6 +140,8 @@ def build_parser() -> argparse.ArgumentParser:
     native.add_argument("--subject", action="append", help="Player to follow, then optional other players")
     native.add_argument("--output", required=True, type=Path, help="New or empty run directory")
     architecture = native.add_mutually_exclusive_group()
+    architecture.add_argument("--a-plus", action="store_true",
+                              help="Prepare footage with Meta Muse and FFmpeg before both OpenAI Astra stages")
     architecture.add_argument("--combined", action="store_true", help="Use the original single-context review")
     architecture.add_argument("--muse-investigator", action="store_true",
                               help="Send overview frames to Meta Muse and curated evidence to OpenAI Astra")
@@ -241,7 +243,8 @@ def main(argv: list[str] | None = None) -> int:
                 subjects=args.subject or [], mock=args.mock,
             )
             effort = args.effort or ("medium" if args.combined else "high")
-            spent = run_native_video(config, effort, combined=args.combined, muse_investigator=args.muse_investigator)
+            spent = run_native_video(config, effort, combined=args.combined,
+                                     muse_investigator=args.muse_investigator, a_plus=args.a_plus)
             report = config.output_dir / "report.md"
             print(report.read_text().removeprefix("# "))
             print(f"Estimated API spend for this invocation: ${spent:.4f}")

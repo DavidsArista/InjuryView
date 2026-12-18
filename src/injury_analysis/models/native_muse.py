@@ -110,12 +110,11 @@ def _anchors(library: VideoLibrary, scout: Scout) -> dict[str, float]:
     return anchors
 
 
-class MuseSession(NativeSession):
+class MuseEnabledSession(NativeSession):
+    """Share one spend ledger across Muse requests and the subsequent Astra calls."""
+
     def __init__(self, config: RunConfig, effort: str):
         super().__init__(config, effort)
-        count = len(config.clips)
-        if count > OVERVIEW or config.max_frames < 2 * count:
-            raise RunStopped("Muse needs two frames per angle and supports up to 24 angles.")
         if not config.mock:
             key = os.getenv("MODEL_API_KEY") or os.getenv("MUSE_API_KEY")
             if not key:
@@ -123,17 +122,17 @@ class MuseSession(NativeSession):
             client = OpenAI(api_key=key, base_url=MUSE_BASE_URL, max_retries=0)
             self.muse = MuseAdapter(DEFAULT_MUSE_MODEL, client=client)
 
-    def _muse_call(self, request: ModelRequest, attempt: int) -> Scout:
-        text = request.system + request.user_text + json.dumps(Scout.model_json_schema())
+    def _muse_call(self, request: ModelRequest, attempt: int, *, astra_calls: int = 1) -> APIModel:
+        text = request.system + request.user_text + json.dumps(request.response_model.model_json_schema())
         estimate = 4096 + len(text.encode()) + sum(8192 + len(i.label.encode()) for i in request.images)
         row = dict(stage=request.stage, provider="muse", model=DEFAULT_MUSE_MODEL, turn=attempt,
                    reserved_input_tokens=estimate, images=len(request.images),
                    generation_started=False, estimated_cost_usd=0)
         started = time.monotonic()
         try:
-            reserve = _cost(DEFAULT_MUSE_MODEL, estimate, 16000) + _cost(ASTRA_MODEL, 0, OUTPUT_LIMIT)
+            reserve = _cost(DEFAULT_MUSE_MODEL, estimate, 16000) + astra_calls * _cost(ASTRA_MODEL, 0, OUTPUT_LIMIT)
             if self.spent + reserve > self.config.max_cost_usd:
-                raise RunStopped("Insufficient budget for Muse and the final judge.")
+                raise RunStopped("Insufficient budget for Muse and the remaining Astra stages.")
             row.update(generation_started=True, estimated_cost_usd=None)
             try:
                 result = self.muse.complete(request)
@@ -153,12 +152,20 @@ class MuseSession(NativeSession):
             if self.spent > self.config.max_cost_usd:
                 raise RunStopped("Muse usage exceeded the estimated budget.")
             if result is None:
-                raise InjuryAnalysisError("Return complete JSON with findings, limitations and anchors.")
+                raise InjuryAnalysisError("Return complete JSON matching the requested schema.")
             return result
         finally:
             row["latency_s"] = round(time.monotonic() - started, 3)
             with (self.config.output_dir / "usage.jsonl").open("a") as handle:
                 handle.write(json.dumps(row) + "\n")
+
+
+class MuseSession(MuseEnabledSession):
+    def __init__(self, config: RunConfig, effort: str):
+        count = len(config.clips)
+        if count > OVERVIEW or config.max_frames < 2 * count:
+            raise RunStopped("Muse needs two frames per angle and supports up to 24 angles.")
+        super().__init__(config, effort)
 
     def _investigate(self, library: VideoLibrary) -> NativeEvidence:
         count = len(library.sources)
