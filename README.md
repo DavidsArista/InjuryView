@@ -121,6 +121,9 @@ python -m injury_analysis native-video \
 
 ### Architecture A+ · Muse preparation and two Astra reviews
 
+See the [three A+ High replay results](eval/a-plus-results.md). These runs have
+no paired Architecture A baseline on the same clips.
+
 Use `--a-plus` to prepare the footage before running Architecture A with its existing
 investigator and independent judge prompts. A remains the default. Choose one of
 `--a-plus`, `--muse-investigator` or `--combined` per invocation.

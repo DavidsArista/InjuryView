@@ -1,0 +1,83 @@
+[
+  {
+    "case": "Evans",
+    "architecture": "a_plus",
+    "effort": "high",
+    "reference": "Left Achilles tendon",
+    "first": "Possible left Achilles tendon injury",
+    "confidence": "low",
+    "support": "inconclusive",
+    "structure": null,
+    "match": true,
+    "paired_a": null,
+    "estimated_usd": 2.69841025,
+    "wall_s": 260.967,
+    "report_sha256": "b8918188d23470a49a9af0c2d807edaf913d96bdd4ddc181cd50bc7ac99fddb9",
+    "clips": [
+      {
+        "label": "play",
+        "source_sha256": "0e421d53c7f435541726c4960c16e07addc75344997ca012e58bd8c91b067e23",
+        "frame_count": 457
+      },
+      {
+        "label": "later-walk",
+        "source_sha256": "ef8251d3ab35f5d0653b6de83079f0b0c7ab86cd2f21c9183ee5f123a1dfb105",
+        "frame_count": 537
+      }
+    ]
+  },
+  {
+    "case": "Samuel",
+    "architecture": "a_plus",
+    "effort": "high",
+    "reference": "Right shoulder, structure unspecified",
+    "first": "Possible right shoulder girdle injury",
+    "confidence": "low",
+    "support": "suggestive",
+    "structure": null,
+    "match": null,
+    "paired_a": null,
+    "estimated_usd": 2.57973575,
+    "wall_s": 270.144,
+    "report_sha256": "9cf4c06e75d530b8d228f11a87b366e6b8d23a89c2936bd54656fdd73edb1b69",
+    "clips": [
+      {
+        "label": "play",
+        "source_sha256": "bb1545b1f2f635797227305944b4f772513e0a1327b822dbfc611c35194bacb6",
+        "frame_count": 583
+      },
+      {
+        "label": "later-walk",
+        "source_sha256": "e37b4b9286b93d8156933b7761ec02e62c8a4352de7a34c35a1bcee457ecd5a3",
+        "frame_count": 1284
+      }
+    ]
+  },
+  {
+    "case": "Stribling",
+    "architecture": "a_plus",
+    "effort": "high",
+    "reference": "Left ankle deltoid ligament",
+    "first": "Possible left knee sprain",
+    "confidence": "low",
+    "support": "inconclusive",
+    "structure": null,
+    "match": false,
+    "paired_a": null,
+    "estimated_usd": 3.36123725,
+    "wall_s": 242.809,
+    "report_sha256": "64e95dfc00e41d1c0f2919780ce5ded3486cd2f8b8bf9524691bd8cea3ebb5db",
+    "clips": [
+      {
+        "label": "play",
+        "source_sha256": "2fb7de28b369362bf9a64bcdc63f90fb66b6e6ed71a67a7b48e7ad98af582b3e",
+        "frame_count": 354
+      },
+      {
+        "label": "later-exit",
+        "source_sha256": "2b8e889e81eb4627a95d0c0b8ab0b45db76154206ddbad8642b49f929f3ce546",
+        "frame_count": 512
+      }
+    ]
+  }
+]
