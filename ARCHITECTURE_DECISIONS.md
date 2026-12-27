@@ -1,6 +1,6 @@
 # InjuryView architecture decisions
 
-A running record of what we chose, why, and what would change it. Newest entry first. The full evidence is in `OPUS_ARCHITECTURE_REVIEW.md`.
+A running record of what we chose, why, and what would change it. Newest entry first. See the [current workflow](docs/architecture.md) and the [earlier evaluation review](docs/research-history/OPUS_ARCHITECTURE_REVIEW.md).
 
 ---
 
@@ -95,7 +95,7 @@ or measure whether a judge improves the first review.
 3. Astra High still fills all 16 rows. The new C load classification separates
    ordinary support and external contact from compression, entrapment and forced
    movement. Saved replay comparisons retain the original schema and scoring.
-4. Astra Medium runs conditionally. The [README](README.md#architecture-c--adaptive-capture-and-conditional-judging)
+4. Astra Medium runs conditionally. The [command reference](docs/cli.md#architecture-c--adaptive-capture-and-conditional-judging)
    lists the provisional triggers and controls. Use the always policy to measure how
    often the judge helps or hurts, including on cases the automatic policy would skip.
 
@@ -268,8 +268,8 @@ The current prompt is graded by a word search, so read its excerpts before trust
 
 ### Sources
 
-- Repo: `OPUS_ARCHITECTURE_REVIEW.md`, `runs/*/usage.jsonl`, `runs/*/preparation/plan.json`
-- Diagram: [InjuryView Architecture C](https://claude.ai/artifact/PAsbo3ggDx1WK8YW16GQrg) (private to David)
+- Repo: [earlier review](docs/research-history/OPUS_ARCHITECTURE_REVIEW.md), `runs/*/usage.jsonl`, `runs/*/preparation/plan.json`
+- Diagram: [InjuryView Architecture C](assets/architecture.svg) (current revision)
 - OpenAI: [models and prices](https://developers.openai.com/api/docs/models), [video understanding](https://developers.openai.com/api/docs/guides/tools-video-understanding)
 - Meta: [prices](https://dev.meta.ai/docs/pricing-rate-limits), [image limits](https://dev.meta.ai/docs/video-understanding)
 - Action timing: [Zero-shot temporal action detection benchmark](https://arxiv.org/abs/2612.15254) (THUMOS14 average mAP, and recall on short human actions)

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="278" viewBox="0 0 1200 278" role="img" aria-labelledby="t d">
+<title id="t">Architecture C</title>
+<desc id="d">The planner requests close-ups. The reviewer checks 16 regions. A fresh judge receives frames and observations, with rankings withheld. The report cites the frames.</desc>
+<defs>
+  <g id="arrow" stroke="#83acb8" stroke-width="3" fill="none" stroke-linejoin="round">
+    <path d="M0 0h50m-10-9 10 9-10 9"/>
+  </g>
+</defs>
+<rect width="1200" height="278" rx="18" fill="#0b2030"/>
+<g stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g stroke="#70f6c9" transform="translate(122 35)">
+    <path d="M0 17V1h19m25 0h19v16m0 22v16H44m-25 0H0V39"/>
+    <circle cx="31.5" cy="28" r="12"/><circle cx="31.5" cy="28" r="3" fill="#70f6c9"/>
+  </g>
+  <g stroke="#70f6c9" transform="translate(413 34)">
+    <rect width="61" height="57" rx="5"/><path d="M0 19H61M0 38H61M21 0V57m9-47h19M30 29h12M30 47h19"/>
+  </g>
+  <g stroke="#70f6c9" transform="translate(702 35)">
+    <path d="M0 28Q32-17 64 28Q32 73 0 28Z"/><circle cx="32" cy="28" r="12"/>
+  </g>
+  <g stroke="#ffcc76" transform="translate(1004 32)">
+    <path d="M0 0h33l16 16v44H0ZM33 0v16h16M11 27h26M11 38h26M11 49h16"/>
+  </g>
+  <use href="#arrow" x="273" y="63"/><use href="#arrow" x="563" y="63"/><use href="#arrow" x="857" y="63"/>
+</g>
+<g font-family="Arial,Helvetica,sans-serif" text-anchor="middle">
+  <g font-weight="bold" font-size="33" fill="#effaff">
+    <text x="153" y="141">Plan</text><text x="444" y="141">Review</text><text x="734" y="141">Judge</text><text x="1028" y="141">Report</text>
+  </g>
+  <g fill="#c4dbe5" font-size="23">
+    <text x="153" y="183">Scan each angle</text><text x="153" y="214">Choose close-ups</text>
+    <text x="444" y="183">Check 16 regions</text><text x="444" y="214">Rank explanations</text>
+    <text x="734" y="183">Reassess the frames</text><text x="734" y="214">Prior picks hidden</text>
+    <text x="1028" y="183">Cite the evidence</text><text x="1028" y="214">Show uncertainty</text>
+  </g>
+</g>
+<path d="M55 252H1136" stroke="#31596b" stroke-width="2"/>
+<path d="M55 252H243M345 252H543M635 252H833" stroke="#70f6c9" stroke-width="3"/>
+<path d="M931 252H1136" stroke="#ffcc76" stroke-width="3"/>
+</svg>

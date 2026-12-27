@@ -1,5 +1,7 @@
 # InjuryView: independent architecture and evaluation review
 
+> **Historical review.** This document predates the current adaptive workflow. Its findings describe the code and local runs available at the time. For the current version, see [Architecture C](../architecture.md) and [the six-case comparison](../evaluation.md).
+
 December 23, 2026 · Reviewed at commit `667916e` plus the uncommitted working tree.
 
 This was a review only. I made no model calls and changed no existing file. I checked that every file outside `.git`, `.venv` and `.env` has the same SHA-256 hash after my work as before it.

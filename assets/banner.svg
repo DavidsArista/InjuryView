@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="t d">
+<title id="t">InjuryView</title>
+<desc id="d">An illustrated football runner framed by a close-up window above a replay timeline.</desc>
+<defs>
+  <linearGradient id="bg" x2="1" y2=".25"><stop stop-color="#091925"/><stop offset=".55" stop-color="#0b2734"/><stop offset="1" stop-color="#10514f"/></linearGradient>
+  <linearGradient id="kit" x2=".2" y2="1"><stop stop-color="#c6fff0"/><stop offset="1" stop-color="#37d2b2"/></linearGradient>
+  <pattern id="turf" width="180" height="200" patternUnits="userSpaceOnUse" patternTransform="skewX(-23)">
+    <path d="M0 0V200" stroke="#8bffdf" stroke-width="4" opacity=".23"/>
+    <path d="M36 0v15m36-15v15m36-15v15m36-15v15" stroke="#8bffdf" stroke-width="4" opacity=".35"/>
+  </pattern>
+  <linearGradient id="fade"><stop stop-color="#fff" stop-opacity="0" offset=".36"/><stop stop-color="#fff" offset=".87"/></linearGradient>
+  <mask id="field"><rect width="1200" height="360" fill="url(#fade)"/></mask>
+  <pattern id="ticks" width="13" height="14" patternUnits="userSpaceOnUse"><path d="M0 0V14" stroke="#85bbc1" stroke-width="3"/></pattern>
+</defs>
+<rect width="1200" height="360" fill="url(#bg)" rx="18"/>
+<rect width="1200" height="291" fill="url(#turf)" mask="url(#field)" y="27"/>
+<g font-family="Arial,Helvetica,sans-serif">
+  <g fill="#66f5ca" transform="translate(61 60) skewX(-22)"><path d="M0 0h9v19H0zm15 0h9v19h-9zm15 0h9v19h-9z"/></g>
+  <text x="116" y="76" font-size="17" letter-spacing="4" fill="#92ecda" font-weight="bold">FOOTBALL  /  VIDEO ANALYSIS</text>
+  <text x="51" y="185" fill="#f3fbfe" font-size="100" font-weight="bold" letter-spacing="-5">Injury<tspan fill="#70f6c9">View</tspan></text>
+  <text x="58" y="239" fill="#ceebf0" font-size="27">Follow the play, frame by frame.</text>
+</g>
+<!-- Field marks and motion lines -->
+<g stroke="#78e7d6" stroke-linecap="round" opacity=".34">
+  <path d="M618 94h192M577 132h170M681 174h84M606 257h112" stroke-width="2"/>
+  <path d="M723 109h76M654 244h82" stroke-width="5"/>
+</g>
+<!-- Runner -->
+<g stroke-linejoin="round" stroke-linecap="round">
+  <ellipse cx="840" cy="288" rx="193" ry="6" fill="#071f2b" opacity=".65"/>
+  <path d="M823 173l-45 39-32-1-48-24-12 18 63 42q20 13 37 3l71-43" fill="#368f97"/>
+  <path d="M820 156l-48 42 32 37 61-34Z" fill="#268778"/>
+  <path d="M701 183l-19 30-9-5 3-23-10-26q-1-6 7-6l17 19Z" fill="#cef6f0"/>
+  <path d="M842 164l-36 10-3 16q26 30 49 24l62-10 33 60 22-9-24-75q-4-11-19-12l-48-7Z" fill="#abeced"/>
+  <path d="M827 169l38-25 37 16-3 49-49 8q-24 0-46-19Z" fill="url(#kit)"/>
+  <path d="M886 169l-4 39M893 169l-4 39" stroke="#146568" stroke-width="3"/>
+  <path d="M945 261l22-9 12 15 25 8q9 4 4 9l-55 1Z" fill="#63efc6"/>
+  <path d="M954 283h56" stroke="#dcfff7" stroke-width="5"/>
+  <path d="M802 174q30-39 46-69l36-21 42 1 23 33-31 38-41 24-36-6Z" fill="#efffff"/>
+  <path d="M802 174l49-57 33 6-18 32 53 1-38 23Z" fill="#8bcacb"/>
+  <path d="M870 98l-36 19-37 22-43 2-7-17 42-5 43-33 34-4Z" fill="#59bdb7"/>
+  <path d="M749 122l-15 1-17 14 3 6 13-3 10 4 14-6Z" fill="#ddfff2"/>
+  <path d="M866 98q37-33 65-8l18 23-42 21-26-11Z" fill="#d8fbf5"/>
+  <path d="M930 77l37-20 8 17-12 19-13-3-13 13Z" fill="#4d9b9e"/>
+  <path d="M915 74q-9-25 10-40 16-13 39-4 18 7 19 32l-28 4-9 20-16-1Z" fill="#72f2ca"/>
+  <path d="M933 31q30-8 40 30" fill="none" stroke="#e1fff2" stroke-width="5"/>
+  <path d="M954 64l31-3-3 23-18 5-16-17m9 0 27-1" fill="none" stroke="#dcfff5" stroke-width="3"/>
+  <circle cx="943" cy="66" r="7" fill="#216469"/>
+  <path d="M885 142q33-34 74-14-26 41-74 14Z" fill="#fdbd71" stroke="#193e45" stroke-width="3"/>
+  <path d="M914 133l20-4m-16-1 1 8m5-9 1 8m5-9 1 8" stroke="#fff5df" stroke-width="2"/>
+  <path d="M891 123q-23 15-23 26t15 14l46-4-2-14-29 1 14-11Z" fill="#4eaba8"/>
+  <path d="M925 144l14-6 15 3 1 6-13 7-14 5Z" fill="#f2fffc"/>
+  <path d="M883 133l-16-21q4-25 25-25t32 27l-15 14Z" fill="#fafefe"/>
+  <path d="M879 124l36-16m-32 23 37-17" stroke="#17947e" stroke-width="4"/>
+</g>
+<!-- Selection and playhead -->
+<path d="M792 180v-30h30m75 0h30v30m0 27v30h-30m-75 0h-30v-30" fill="none" stroke="#ffcc76" stroke-width="4"/>
+<g fill="#ffcc76"><circle cx="855" cy="195" r="6"/><path d="M864 307h-18l9 10Z"/></g>
+<path d="M855 204v102" stroke="#ffcc76" stroke-width="2" stroke-dasharray="4 6"/>
+<rect x="59" y="321" width="1082" height="12" fill="url(#ticks)"/>
+<path d="M59 316H1140" stroke="#709fa8" stroke-width="2"/>
+<path d="M59 316H855" stroke="#69efce" stroke-width="4"/>
+<path d="M855 315v23" stroke="#ffcc76" stroke-width="4"/>
+</svg>

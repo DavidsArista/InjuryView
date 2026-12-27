@@ -1,0 +1,514 @@
+[
+  {
+    "player": "Caleb Williams",
+    "previous": {
+      "status": "completed",
+      "planner": "gpt-6.2-sol",
+      "model": "gpt-6.3-astra",
+      "angles": 1,
+      "review_images": 109,
+      "first_review": {
+        "side": "right",
+        "region": "hip_thigh",
+        "injury_type": "Right quadriceps strain",
+        "preference": "tentative"
+      },
+      "judge": {
+        "side": "right",
+        "region": "hip_thigh",
+        "injury_type": "Right quadriceps strain, possibly involving rectus femoris",
+        "preference": "tentative"
+      },
+      "wall_seconds": 166.806,
+      "known_estimated_usd": 1.0158575,
+      "calls": [
+        {
+          "stage": "find_moments",
+          "effort": "low",
+          "images": 73,
+          "estimated_cost_usd": 0.0595275
+        },
+        {
+          "stage": "region_review",
+          "effort": "high",
+          "images": 109,
+          "estimated_cost_usd": 0.53622
+        },
+        {
+          "stage": "native_judge",
+          "effort": "medium",
+          "images": 109,
+          "estimated_cost_usd": 0.42011
+        }
+      ]
+    },
+    "updated": {
+      "status": "completed",
+      "planner": "gpt-6.3-astra",
+      "model": "gpt-6.3-astra",
+      "angles": 1,
+      "review_images": 103,
+      "first_review": {
+        "side": "right",
+        "region": "hip_thigh",
+        "injury_type": "Quadriceps strain, particularly rectus femoris",
+        "preference": "tentative"
+      },
+      "judge": {
+        "side": "right",
+        "region": "hip_thigh",
+        "injury_type": "Right hamstring muscle strain",
+        "preference": "tentative"
+      },
+      "wall_seconds": 159.229,
+      "known_estimated_usd": 1.176,
+      "calls": [
+        {
+          "stage": "find_moments",
+          "effort": "medium",
+          "images": 73,
+          "estimated_cost_usd": 0.24628
+        },
+        {
+          "stage": "region_review",
+          "effort": "high",
+          "images": 103,
+          "estimated_cost_usd": 0.51302
+        },
+        {
+          "stage": "native_judge",
+          "effort": "medium",
+          "images": 103,
+          "estimated_cost_usd": 0.4167
+        }
+      ]
+    }
+  },
+  {
+    "player": "Joe Milton",
+    "previous": {
+      "status": "completed",
+      "planner": "gpt-6.2-sol",
+      "model": "gpt-6.3-astra",
+      "angles": 2,
+      "review_images": 103,
+      "first_review": {
+        "side": "right",
+        "region": "knee",
+        "injury_type": "Flexion-related knee capsular sprain",
+        "preference": "tentative"
+      },
+      "judge": {
+        "side": "right",
+        "region": "knee",
+        "injury_type": "Posterior cruciate ligament sprain",
+        "preference": "tentative"
+      },
+      "wall_seconds": 236.331,
+      "known_estimated_usd": 1.11766,
+      "calls": [
+        {
+          "stage": "find_moments",
+          "effort": "low",
+          "images": 74,
+          "estimated_cost_usd": 0.06318
+        },
+        {
+          "stage": "region_review",
+          "effort": "high",
+          "images": 103,
+          "estimated_cost_usd": 0.61967
+        },
+        {
+          "stage": "native_judge",
+          "effort": "medium",
+          "images": 103,
+          "estimated_cost_usd": 0.43481
+        }
+      ]
+    },
+    "updated": {
+      "status": "completed",
+      "planner": "gpt-6.3-astra",
+      "model": "gpt-6.3-astra",
+      "angles": 2,
+      "review_images": 91,
+      "first_review": {
+        "side": "left",
+        "region": "ankle_foot",
+        "injury_type": "Ankle soft-tissue contusion",
+        "preference": "tentative"
+      },
+      "judge": {
+        "side": "left",
+        "region": "ankle_foot",
+        "injury_type": "Ankle syndesmotic sprain",
+        "preference": "tentative"
+      },
+      "wall_seconds": 192.415,
+      "known_estimated_usd": 1.22933,
+      "calls": [
+        {
+          "stage": "find_moments",
+          "effort": "medium",
+          "images": 74,
+          "estimated_cost_usd": 0.26025
+        },
+        {
+          "stage": "region_review",
+          "effort": "high",
+          "images": 91,
+          "estimated_cost_usd": 0.54425
+        },
+        {
+          "stage": "native_judge",
+          "effort": "medium",
+          "images": 91,
+          "estimated_cost_usd": 0.42483
+        }
+      ]
+    }
+  },
+  {
+    "player": "Brock Purdy",
+    "previous": {
+      "status": "completed",
+      "planner": "gpt-6.2-sol",
+      "model": "gpt-6.3-astra",
+      "angles": 2,
+      "review_images": 114,
+      "first_review": {
+        "side": "right",
+        "region": "elbow_forearm",
+        "injury_type": "Elbow ulnar collateral ligament sprain",
+        "preference": "tentative"
+      },
+      "judge": {
+        "side": "right",
+        "region": "elbow_forearm",
+        "injury_type": "Medial elbow ulnar collateral ligament sprain or tear",
+        "preference": "tentative"
+      },
+      "wall_seconds": 152.942,
+      "known_estimated_usd": 0.917095,
+      "calls": [
+        {
+          "stage": "find_moments",
+          "effort": "low",
+          "images": 45,
+          "estimated_cost_usd": 0.047845
+        },
+        {
+          "stage": "region_review",
+          "effort": "high",
+          "images": 114,
+          "estimated_cost_usd": 0.47255
+        },
+        {
+          "stage": "native_judge",
+          "effort": "medium",
+          "images": 114,
+          "estimated_cost_usd": 0.3967
+        }
+      ]
+    },
+    "updated": {
+      "status": "completed",
+      "planner": "gpt-6.3-astra",
+      "model": "gpt-6.3-astra",
+      "angles": 2,
+      "review_images": 91,
+      "first_review": {
+        "side": "right",
+        "region": "elbow_forearm",
+        "injury_type": "Medial elbow ulnar collateral ligament sprain",
+        "preference": "tentative"
+      },
+      "judge": {
+        "side": "right",
+        "region": "elbow_forearm",
+        "injury_type": "Medial elbow ulnar collateral ligament sprain",
+        "preference": "tentative"
+      },
+      "wall_seconds": 149.277,
+      "known_estimated_usd": 1.10882,
+      "calls": [
+        {
+          "stage": "find_moments",
+          "effort": "medium",
+          "images": 45,
+          "estimated_cost_usd": 0.21108
+        },
+        {
+          "stage": "region_review",
+          "effort": "high",
+          "images": 91,
+          "estimated_cost_usd": 0.48388
+        },
+        {
+          "stage": "native_judge",
+          "effort": "medium",
+          "images": 91,
+          "estimated_cost_usd": 0.41386
+        }
+      ]
+    }
+  },
+  {
+    "player": "Micah Parsons",
+    "previous": {
+      "status": "completed",
+      "planner": "gpt-6.2-sol",
+      "model": "gpt-6.3-astra",
+      "angles": 1,
+      "review_images": 69,
+      "first_review": {
+        "side": "left",
+        "region": "knee",
+        "injury_type": "Anterior cruciate ligament (ACL) sprain",
+        "preference": "tentative"
+      },
+      "judge": {
+        "side": "left",
+        "region": "knee",
+        "injury_type": "Anterior cruciate ligament injury",
+        "preference": "tentative"
+      },
+      "wall_seconds": 125.075,
+      "known_estimated_usd": 0.901575,
+      "calls": [
+        {
+          "stage": "find_moments",
+          "effort": "low",
+          "images": 32,
+          "estimated_cost_usd": 0.034305
+        },
+        {
+          "stage": "region_review",
+          "effort": "high",
+          "images": 69,
+          "estimated_cost_usd": 0.49869
+        },
+        {
+          "stage": "native_judge",
+          "effort": "medium",
+          "images": 69,
+          "estimated_cost_usd": 0.36858
+        }
+      ]
+    },
+    "updated": {
+      "status": "completed",
+      "planner": "gpt-6.3-astra",
+      "model": "gpt-6.3-astra",
+      "angles": 1,
+      "review_images": 65,
+      "first_review": {
+        "side": "left",
+        "region": "knee",
+        "injury_type": "Anterior cruciate ligament sprain",
+        "preference": "tentative"
+      },
+      "judge": {
+        "side": "left",
+        "region": "knee",
+        "injury_type": "Anterior cruciate ligament sprain",
+        "preference": "tentative"
+      },
+      "wall_seconds": 153.684,
+      "known_estimated_usd": 1.021,
+      "calls": [
+        {
+          "stage": "find_moments",
+          "effort": "medium",
+          "images": 32,
+          "estimated_cost_usd": 0.1408
+        },
+        {
+          "stage": "region_review",
+          "effort": "high",
+          "images": 65,
+          "estimated_cost_usd": 0.48689
+        },
+        {
+          "stage": "native_judge",
+          "effort": "medium",
+          "images": 65,
+          "estimated_cost_usd": 0.39331
+        }
+      ]
+    }
+  },
+  {
+    "player": "Aaron Rodgers",
+    "previous": {
+      "status": "completed",
+      "planner": "gpt-6.2-sol",
+      "model": "gpt-6.3-astra",
+      "angles": 2,
+      "review_images": 78,
+      "first_review": {
+        "side": "left",
+        "region": "ankle_foot",
+        "injury_type": "Achilles tendon tear",
+        "preference": "tentative"
+      },
+      "judge": {
+        "side": "left",
+        "region": "ankle_foot",
+        "injury_type": "Achilles tendon tear",
+        "preference": "tentative"
+      },
+      "wall_seconds": 144.416,
+      "known_estimated_usd": 0.891255,
+      "calls": [
+        {
+          "stage": "find_moments",
+          "effort": "low",
+          "images": 36,
+          "estimated_cost_usd": 0.032685
+        },
+        {
+          "stage": "region_review",
+          "effort": "high",
+          "images": 78,
+          "estimated_cost_usd": 0.46848
+        },
+        {
+          "stage": "native_judge",
+          "effort": "medium",
+          "images": 78,
+          "estimated_cost_usd": 0.39009
+        }
+      ]
+    },
+    "updated": {
+      "status": "completed",
+      "planner": "gpt-6.3-astra",
+      "model": "gpt-6.3-astra",
+      "angles": 2,
+      "review_images": 86,
+      "first_review": {
+        "side": "left",
+        "region": "ankle_foot",
+        "injury_type": "Achilles tendon tear",
+        "preference": "tentative"
+      },
+      "judge": {
+        "side": "left",
+        "region": "ankle_foot",
+        "injury_type": "Achilles tendon tear",
+        "preference": "tentative"
+      },
+      "wall_seconds": 176.823,
+      "known_estimated_usd": 1.08355,
+      "calls": [
+        {
+          "stage": "find_moments",
+          "effort": "medium",
+          "images": 36,
+          "estimated_cost_usd": 0.14608
+        },
+        {
+          "stage": "region_review",
+          "effort": "high",
+          "images": 86,
+          "estimated_cost_usd": 0.50639
+        },
+        {
+          "stage": "native_judge",
+          "effort": "medium",
+          "images": 86,
+          "estimated_cost_usd": 0.43108
+        }
+      ]
+    }
+  },
+  {
+    "player": "Anthony Richardson",
+    "previous": {
+      "status": "completed",
+      "planner": "gpt-6.2-sol",
+      "model": "gpt-6.3-astra",
+      "angles": 3,
+      "review_images": 91,
+      "first_review": {
+        "side": "left",
+        "region": "elbow_forearm",
+        "injury_type": "Forearm soft-tissue contusion near the elbow",
+        "preference": "tentative"
+      },
+      "judge": {
+        "side": "left",
+        "region": "elbow_forearm",
+        "injury_type": "Left elbow or proximal forearm soft-tissue contusion",
+        "preference": "tentative"
+      },
+      "wall_seconds": 186.513,
+      "known_estimated_usd": 1.001875,
+      "calls": [
+        {
+          "stage": "find_moments",
+          "effort": "low",
+          "images": 89,
+          "estimated_cost_usd": 0.075825
+        },
+        {
+          "stage": "region_review",
+          "effort": "high",
+          "images": 91,
+          "estimated_cost_usd": 0.52953
+        },
+        {
+          "stage": "native_judge",
+          "effort": "medium",
+          "images": 91,
+          "estimated_cost_usd": 0.39652
+        }
+      ]
+    },
+    "updated": {
+      "status": "stopped",
+      "planner": "gpt-6.3-astra",
+      "model": "gpt-6.3-astra",
+      "angles": 3,
+      "review_images": 88,
+      "first_review": {
+        "side": "left",
+        "region": "elbow_forearm",
+        "injury_type": "Forearm soft-tissue contusion",
+        "preference": "tentative"
+      },
+      "judge": null,
+      "wall_seconds": 189.296,
+      "known_estimated_usd": 0.89554,
+      "calls": [
+        {
+          "stage": "find_moments",
+          "effort": "medium",
+          "images": 89,
+          "estimated_cost_usd": 0.31388
+        },
+        {
+          "stage": "region_review",
+          "effort": "high",
+          "images": 88,
+          "estimated_cost_usd": 0.58166
+        },
+        {
+          "stage": "native_judge",
+          "effort": "medium",
+          "images": 88,
+          "estimated_cost_usd": null
+        },
+        {
+          "stage": "native_judge",
+          "effort": "medium",
+          "images": 88,
+          "estimated_cost_usd": null
+        }
+      ],
+      "failure": "HTTP 429 on both judge attempts. No usage returned for either."
+    }
+  }
+]
