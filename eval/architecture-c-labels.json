@@ -1,0 +1,144 @@
+{
+  "events": [
+    {
+      "event_id": "williams-long",
+      "annotator": "retrospective-public-reference",
+      "subject": "Ball carrier wearing dark jersey number 18 with orange stripes, a dark helmet and white pants",
+      "reference": {
+        "side": "right",
+        "region": "hip_thigh",
+        "structure": "hamstring",
+        "aliases": []
+      },
+      "angles": [
+        {
+          "angle": "sideline",
+          "video_sha256": "01d317b1a34689e2fca2e63d48789563b198536a8337e726d6b59b00ff176d2d",
+          "playback_speed": null
+        }
+      ]
+    },
+    {
+      "event_id": "milton",
+      "annotator": "retrospective-public-reference",
+      "subject": "Quarterback in the black number 14 jersey and black pants",
+      "reference": {
+        "side": "left",
+        "region": "ankle_foot",
+        "structure": "syndesmotic",
+        "aliases": [
+          "high ankle",
+          "syndesmosis"
+        ]
+      },
+      "angles": [
+        {
+          "angle": "wide",
+          "video_sha256": "3742031a255c8f123686b31d35b1ce046add11a1900caa17f5b8b85ea95615e0",
+          "playback_speed": null
+        },
+        {
+          "angle": "field",
+          "video_sha256": "1adde04f73d278da4b8a63c7c73f85c288c342bc641b64b898edc5858f89744b",
+          "playback_speed": null
+        }
+      ]
+    },
+    {
+      "event_id": "purdy",
+      "annotator": "retrospective-public-reference",
+      "subject": "Quarterback wearing white number 13, a gold helmet and gold pants, initially holding the football",
+      "reference": {
+        "side": "right",
+        "region": "elbow_forearm",
+        "structure": "ulnar collateral ligament",
+        "aliases": [
+          "UCL"
+        ]
+      },
+      "angles": [
+        {
+          "angle": "field",
+          "video_sha256": "762f96726d056ad4df614d1006e8571df7bba411af860e3c7dd18eee18eaa089",
+          "playback_speed": null
+        },
+        {
+          "angle": "elevated",
+          "video_sha256": "1b7fb3d2b3f74b1746b12c88d4bce6bd7a725fba13051ff36fb16b3f4569892c",
+          "playback_speed": null
+        }
+      ]
+    },
+    {
+      "event_id": "parsons",
+      "annotator": "retrospective-public-reference",
+      "subject": "Defender in a white uniform with dark green number 1, yellow gloves and yellow cleats, initially engaged with orange number 69",
+      "reference": {
+        "side": "left",
+        "region": "knee",
+        "structure": "anterior cruciate ligament",
+        "aliases": [
+          "ACL"
+        ]
+      },
+      "angles": [
+        {
+          "angle": "broadcast",
+          "video_sha256": "3a34ca1323bd81bd4aae8af8e70d139174d457426c987938769b0b6351affd39",
+          "playback_speed": null
+        }
+      ]
+    },
+    {
+      "event_id": "rodgers",
+      "annotator": "retrospective-public-reference",
+      "subject": "Ball carrier in a white jersey, white pants, green socks and dark helmet",
+      "reference": {
+        "side": "left",
+        "region": "ankle_foot",
+        "structure": "Achilles",
+        "aliases": []
+      },
+      "angles": [
+        {
+          "angle": "side",
+          "video_sha256": "5967f31ba52114b650855e2ce1e66131f320723d7458bfc15566b2be22a714bf",
+          "playback_speed": null
+        },
+        {
+          "angle": "front",
+          "video_sha256": "a763db3e23df2ef4bd51e460567cbdb445ef4f50279a0b336acdd42c1d6be9f1",
+          "playback_speed": null
+        }
+      ]
+    },
+    {
+      "event_id": "richardson",
+      "annotator": "retrospective-public-reference",
+      "subject": "Quarterback in blue jersey number 5 with white numerals, blue pants and a dark helmet, initially carrying the football on the run",
+      "reference": {
+        "side": "left",
+        "region": "elbow_forearm",
+        "structure": null,
+        "aliases": []
+      },
+      "angles": [
+        {
+          "angle": "wide",
+          "video_sha256": "90e08ff5c19a7638884feaa230eac5b381fa9320f6c88aecc98d60276fd623fc",
+          "playback_speed": null
+        },
+        {
+          "angle": "field",
+          "video_sha256": "bf79dea9f2489abac1e5b1d49c14f9da7bb761906b990d8d2d01df88110dfb51",
+          "playback_speed": null
+        },
+        {
+          "angle": "sideline",
+          "video_sha256": "6e0c6e4307787014c0319c548930b21beb05c8cc1550c87f8faf7a11a07913e3",
+          "playback_speed": null
+        }
+      ]
+    }
+  ]
+}

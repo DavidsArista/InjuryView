@@ -208,3 +208,42 @@ def resolve_model_name(explicit: str | None, provider: str) -> str:
 
 def config_error(exc: Exception) -> InjuryAnalysisError:
     return InjuryAnalysisError(str(exc))
+
+
+# Restrict free text that enters adaptive review prompts. A blacklist of named
+# athletes cannot separate identities from visual descriptions in new cases.
+_VISUAL_WORDS = frozenset("""
+a an the with and or in of on at to from by his her for near between next as
+player players athlete ball carrier ballcarrier runner passer quarterback qb rb
+running back tight end te receiver wide wr lineman blocker defender defensive
+offensive linebacker lb safety cornerback center guard tackle dl ol db de cb
+returner kicker punter opponent teammate other second first target subject
+holding carrying football initially starting starts standing lined up facing
+run running moving toward chasing behind ahead outside inside engaged against
+top bottom left right middle lower upper far side field screen frame
+wearing wears has dark light bright white black red blue navy green orange
+gold yellow purple brown gray grey silver pink maroon turquoise teal tan
+uniform jersey shirt pants shorts helmet sleeves sleeve stripes stripe gloves
+socks shoes cleats number numbers numerals no
+""".split())
+_ANGLE_WORDS = frozenset("""
+angle clip view front back rear side field elevated wide tight end zone endzone
+sideline broadcast replay overhead high low behind baseline left right center
+main play walk alternate close up slow motion full long short later exit reaction
+camera cam down line top bottom zoom a b c d
+""".split())
+
+
+def check_adaptive_metadata(config: RunConfig) -> None:
+    for kind, values, vocabulary in (
+        ("subject", config.subjects, _VISUAL_WORDS),
+        ("angle", [c.label for c in config.clips], _ANGLE_WORDS),
+    ):
+        for value in values:
+            words = re.findall(r"[a-z]+|[0-9]+", value.lower())
+            if (not words or not re.fullmatch(r"[a-zA-Z0-9 #,._-]+", value)
+                    or any(w not in vocabulary and not (w.isdigit() and len(w) <= 2) for w in words)):
+                raise InjuryAnalysisError(
+                    f"Use a neutral {kind} description such as 'Player 7 in white' or 'sideline'. "
+                    "Use only visual descriptors, jersey numbers and camera positions."
+                )

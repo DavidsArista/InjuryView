@@ -5,8 +5,10 @@ from __future__ import annotations
 import base64
 import json
 import math
+import shutil
 from bisect import bisect_left
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -84,7 +86,8 @@ def _display_size(path: Path, width: int, height: int) -> tuple[int, int]:
 
 
 class VideoLibrary:
-    def __init__(self, config: RunConfig):
+    def __init__(self, config: RunConfig, *, reuse: VideoLibrary | None = None,
+                 saved: FrameManifest | None = None):
         self.directory = config.output_dir
         self.limit = config.max_frames
         self.full_size_crops = config.full_size_crops
@@ -93,13 +96,25 @@ class VideoLibrary:
         self.history_bytes = 0
         self.crops: dict[str, Crop] = {}
         self.calls = set()
+        if saved is not None:
+            self.manifest = saved
+            self.sources = {f"angle{i}": c for i, c in enumerate(saved.clips, 1)}
+            self._restore_crops()
+            return
         # No fixed-rate sampling stages in this mode. Each read has its own logged rate.
         self.manifest = FrameManifest(broad_fps=0, focused_fps=0, frames=[])
         for number, clip in enumerate(config.clips, 1):
             path = clip.video_path.resolve()
+            video_id = f"angle{number}"
+            if reuse is not None:
+                source = reuse.sources[video_id]
+                if source.clip_id != clip.label or source.video_path != str(path):
+                    raise RunStopped("Cannot reuse video metadata for a different clip.")
+                self.sources[video_id] = source
+                self.probed[video_id] = reuse.probed[video_id]
+                continue
             meta, frames = inspect_video(path, max_duration_s=config.max_duration_s)
             width, height = _display_size(path, meta.width, meta.height)
-            video_id = f"angle{number}"
             self.probed[video_id] = frames
             self.sources[video_id] = ClipRecord(
                 clip_id=clip.label, video_path=str(path), duration_s=meta.duration_s,
@@ -154,7 +169,7 @@ class VideoLibrary:
             handle.write(json.dumps(log) + "\n")
         return reply
 
-    def _read(self, video_id: str, clip: ClipRecord, request: Interval) -> list[dict]:
+    def _prepare(self, video_id: str, clip: ClipRecord, request: Interval, remaining: int):
         options = request.frames
         crop = options.crop or Crop(x=0, y=0, width=clip.width, height=clip.height)
         if crop.x + crop.width > clip.width or crop.y + crop.height > clip.height:
@@ -166,26 +181,80 @@ class VideoLibrary:
             raise UnavailableRead("Request a smaller output resolution.")
         probed = self.probed[video_id]
         selected = _sample(probed, request.start_seconds, min(request.end_seconds, clip.duration_s),
-                           options.fps, self.remaining)
+                           options.fps, remaining)
+        return selected, size, crop
+
+    def capture_batch(self, reads: list[dict]) -> None:
+        """Decode the union of requested timestamps once per angle, then crop in request order."""
+        batches = []
+        by_angle: dict[str, dict[int, SelectedFrame]] = {}
+        remaining = self.remaining
+        for read in reads:
+            key, name = read["key"], read["name"]
+            if key not in self.sources or name in self.calls:
+                raise RunStopped("Invalid planned video read.")
+            self.calls.add(name)
+            clip = self.sources[key]
+            try:
+                interval = Interval(start_seconds=read["start"], end_seconds=read["end"],
+                                    frames=Sampling(fps=read["fps"], crop=read["crop"], size=read["size"]))
+                selected, size, crop = self._prepare(key, clip, interval, remaining)
+            except (ValidationError, UnavailableRead) as exc:
+                raise RunStopped(f"Could not capture {name}. {exc}") from exc
+            remaining -= len(selected)
+            by_angle.setdefault(key, {}).update((f.source_frame_index, f) for f in selected)
+            batches.append((key, name, interval, selected, size, crop))
+
+        with TemporaryDirectory(dir=self.directory) as temp:
+            decoded = {}
+            for key, frames in by_angle.items():
+                folder = Path(temp) / key
+                folder.mkdir()
+                ordered = sorted(frames.values(), key=lambda f: f.pts_s)
+                _extract_selected_jpegs(Path(self.sources[key].video_path), folder, ordered,
+                                        epsilon=_source_epsilon(self.probed[key]))
+                decoded[key] = {f.source_frame_index: folder / f"f{i:03d}.jpg"
+                                for i, f in enumerate(ordered, 1)}
+            with (self.directory / "video_reads.jsonl").open("a") as log:
+                for key, name, interval, selected, size, crop in batches:
+                    before = len(self.manifest.frames)
+                    clip = self.sources[key]
+                    self._record(clip, interval.frames, selected, size, crop, decoded=decoded[key])
+                    ids = [f.frame_id for f in self.manifest.frames[before:]]
+                    record = dict(type="video_read_call", call_id=name, video_id=key, angle=clip.clip_id,
+                                  **interval.model_dump(), frame_ids=ids)
+                    log.write(json.dumps(record) + "\n")
+            self.save()
+
+    def _read(self, video_id: str, clip: ClipRecord, request: Interval) -> list[dict]:
+        selected, size, crop = self._prepare(video_id, clip, request, self.remaining)
         first = len(self.manifest.frames) + 1
         _extract_selected_jpegs(Path(clip.video_path), self.directory / "frames", selected,
-                                epsilon=_source_epsilon(probed), start_number=first)
+                                epsilon=_source_epsilon(self.probed[video_id]), start_number=first)
+        return self._record(clip, request.frames, selected, size, crop)
+
+    def _record(self, clip: ClipRecord, options: Sampling, selected: list[SelectedFrame],
+                size: Size, crop: Crop, *, decoded: dict[int, Path] | None = None) -> list[dict]:
+        first = len(self.manifest.frames) + 1
         results = []
         for number, frame in enumerate(selected, first):
             frame_id = f"f{number:03d}"
             relative = f"frames/{frame_id}.jpg"
             path = self.directory / relative
+            if decoded is not None:
+                shutil.copyfile(decoded[frame.source_frame_index], path)
             with Image.open(path) as original:
                 if original.size != (clip.width, clip.height):
                     raise RunStopped("Decoded dimensions differ from the video metadata.")
                 if options.crop or options.size:
                     image = original.crop((crop.x, crop.y, crop.x + crop.width, crop.y + crop.height))
                     image.resize((size.width, size.height), Image.Resampling.LANCZOS).save(path, quality=95)
-            url = "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
-            self.history_bytes += len(url)
-            if self.history_bytes >= 512 * 1024 * 1024:
-                raise RunStopped("Native video history reached the inline media limit.")
-            results.append({"timestamp_seconds": frame.time_s, "image_url": url})
+            if decoded is None:  # Only interactive tool calls need inline replies.
+                url = "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+                self.history_bytes += len(url)
+                if self.history_bytes >= 512 * 1024 * 1024:
+                    raise RunStopped("Native video history reached the inline media limit.")
+                results.append({"timestamp_seconds": frame.time_s, "image_url": url})
             if options.crop:
                 self.crops[frame_id] = options.crop
             self.manifest.frames.append(FrameRecord(
@@ -194,3 +263,11 @@ class VideoLibrary:
                 time_s=frame.time_s, sampling="review",
             ))
         return results
+
+    def _restore_crops(self) -> None:
+        for line in (self.directory / "video_reads.jsonl").read_text().splitlines():
+            row = json.loads(line)
+            self.calls.add(row["call_id"])
+            if row["frames"]["crop"]:
+                crop = Crop.model_validate(row["frames"]["crop"])
+                self.crops.update((i, crop) for i in row["frame_ids"])

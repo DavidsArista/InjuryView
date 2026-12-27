@@ -85,6 +85,11 @@ def _install(monkeypatch, *, plan=None, table=None, verdict=None):
         name = body["text"]["format"]["name"]
         turn = sum(b["text"]["format"]["name"] == name for b in sent) - 1
         answer = answers[name][min(turn, len(answers[name]) - 1)]
+        if isinstance(answer, int):
+            return httpx2.Response(answer, json={"error": {"message": "Test rejection"}},
+                                   headers={"retry-after": "2"})
+        if isinstance(answer, Exception):
+            raise answer
         return httpx2.Response(200, json={
             "status": "completed", "usage": {"input_tokens": 20000, "output_tokens": 1000},
             "output": [{"type": "message", "content": [{"type": "output_text", "text": json.dumps(answer)}]}]})
@@ -432,7 +437,10 @@ def test_automatic_budget_charges_only_required_stages(tmp_path, video, monkeypa
     assert _run(video, tmp_path / "uncertain", "--max-cost-usd", "1.15") == 2
     assert len(sent) == 2
     assert json.loads((tmp_path / "uncertain" / "judge_decision.json").read_text())["requested"]
-    assert not (tmp_path / "uncertain" / "report.md").exists()
+    assert "Partial result" in (tmp_path / "uncertain" / "report.md").read_text()
+    assert "Judge failed" in (tmp_path / "uncertain" / "details.md").read_text()
+    assert _run(video, tmp_path / "uncertain", "--max-cost-usd", "1.15", "--resume-judge") == 2
+    assert len(sent) == 2  # the prior $0.48 is still counted
 
 
 def test_load_classification_and_hidden_rows(libraries):
@@ -494,3 +502,174 @@ def test_adaptive_upper_body_and_resolution(tmp_path):
         widths = [f.width for f in evidence.manifest.frames if f.frame_id in evidence.crops]
         assert max(widths) == (1088 if full else 640)
         assert moments[0]["output_sizes"]["focus"]["width"] == max(widths)
+
+
+def test_rate_limit_preserves_review_and_judge_only_resume(tmp_path, video, monkeypatch):
+    sent = _install(monkeypatch, verdict=[429, 429, _verdict()])
+    waits = []
+    monkeypatch.setattr(sol.time, "sleep", waits.append)
+    out = tmp_path / "partial"
+    assert _run(video, out) == 2
+    assert waits == [2] and sent[2] == sent[3]
+    config = json.loads((out / "run_config.json").read_text())
+    assert config["status"] == "partial" and config["final_source"] == "review"
+    assert config["known_input_tokens"] == 40000 and config["known_output_tokens"] == 2000
+    assert config["known_estimated_cost_usd"] == pytest.approx(.48)
+    assert "git_commit" in config and config["video_sha256"]["clip"]
+    assert "HTTP 429" in (out / "report.md").read_text()
+    assert "First review only" in (out / "details.md").read_text()
+    first = (out / "first_review.json").read_bytes()
+    saved = json.loads((out / "region_report.json").read_text())
+    assert saved["verdict"] is None and saved["first_review"] == json.loads(first)
+    assert _run(video, out, "--resume-judge", "--max-cost-usd", "6") == 2
+    assert _run(video, out, "--resume-judge", "--judge-effort", "high") == 2
+    assert _run(video, out, "--resume-judge", "--subject", "Player 9") == 2
+    frame = out / "frames/f001.jpg"
+    original = frame.read_bytes()
+    frame.unlink()
+    assert _run(video, out, "--resume-judge") == 2
+    frame.write_bytes(original)
+    for name in ("frames/f001.jpg", "first_review.json", "usage.jsonl"):
+        path = out / name
+        old = path.read_bytes()
+        path.write_bytes(old + b" ")
+        assert _run(video, out, "--resume-judge") == 2
+        path.write_bytes(old)
+    assert len(sent) == 4
+    monkeypatch.setattr(sol, "_take", lambda *a: pytest.fail("captured footage again"))
+    assert _run(video, out, "--resume-judge") == 0
+    assert _run(video, out, "--resume-judge") == 2
+    assert len(sent) == 5 and sent[4] == sent[2]
+    assert first == (out / "first_review.json").read_bytes()
+    config = json.loads((out / "run_config.json").read_text())
+    assert config["status"] == "completed" and config["final_source"] == "judge"
+    assert config["known_estimated_cost_usd"] == pytest.approx(.72)
+    assert len((out / "usage.jsonl").read_text().splitlines()) == 5
+    assert "Partial result" not in (out / "report.md").read_text()
+
+
+def test_transient_429_and_unknown_cost(tmp_path, video, monkeypatch):
+    monkeypatch.setattr(sol.time, "sleep", lambda *_: None)
+    sent = _install(monkeypatch, verdict=[429, _verdict()])
+    assert _run(video, tmp_path / "retry") == 0
+    assert len(sent) == 4 and sent[2] == sent[3]
+    sent = _install(monkeypatch, verdict=[httpx2.ReadTimeout("test timeout")])
+    out = tmp_path / "timeout"
+    assert _run(video, out) == 2
+    config = json.loads((out / "run_config.json").read_text())
+    assert config["status"] == "partial" and config["unknown_usage"]
+    assert _run(video, out, "--resume-judge") == 2
+    assert len(sent) == 3
+
+
+@pytest.mark.parametrize("flag,text", [
+    ("--subject", "Aaron Rodgers, Jets"), ("--subject", "QB with a left ankle ACL sprain"),
+    ("--subject", "jane doe"), ("--label", "shoulder_tear"), ("--label", "purdy"),
+])
+def test_neutral_metadata_preflight(flag, text, tmp_path, video, monkeypatch):
+    sent = _install(monkeypatch)
+    assert _run(video, tmp_path / "run", flag, text) == 2
+    assert not sent
+
+
+def test_batch_matches_interactive_frames_and_logs(tmp_path, video, monkeypatch):
+    from injury_analysis.video import native
+    from injury_analysis.provenance import file_sha256
+
+    for folder in ("individual", "batched"):
+        (tmp_path / folder).mkdir()
+    config = RunConfig(video_path=video, clips=[ClipSpec(label="side", video_path=video)],
+                       output_dir=tmp_path / "individual")
+    single = VideoLibrary(config)
+    reads = [
+        dict(key="angle1", name="context", start=0., end=2., fps=4., size=None, crop=None),
+        dict(key="angle1", name="overlap", start=.25, end=2., fps=10., size=dict(width=60, height=50),
+             crop=dict(x=5, y=10, width=120, height=100)),
+        dict(key="angle1", name="repeat", start=0., end=1., fps=4., size=None, crop=None),
+    ]
+    for r in reads:
+        single.respond(dict(type="video_read_call", call_id=r["name"], execution="client", video_id=r["key"],
+                            modalities=["frames"], start_seconds=r["start"], end_seconds=r["end"],
+                            frames=dict(fps=r["fps"], size=r["size"], crop=r["crop"])))
+    calls = []
+    extract = native._extract_selected_jpegs
+
+    def counted(*args, **kwargs):
+        calls.append(len(args[2]))
+        return extract(*args, **kwargs)
+
+    monkeypatch.setattr(native, "_extract_selected_jpegs", counted)
+    monkeypatch.setattr(native, "inspect_video", lambda *a, **kw: pytest.fail("probed twice"))
+    batched = VideoLibrary(config.model_copy(update={"output_dir": tmp_path / "batched"}), reuse=single)
+    sol._take(batched, reads)
+    assert calls == [len({f.pts_s for f in single.manifest.frames})]
+    assert batched.manifest == single.manifest and batched.crops == single.crops
+    assert batched.history_bytes == 0
+    assert (single.directory / "video_reads.jsonl").read_text() == (batched.directory / "video_reads.jsonl").read_text()
+    for f in single.manifest.frames:
+        assert file_sha256(single.directory / f.path) == file_sha256(batched.directory / f.path)
+
+
+def _score_case(tmp_path, run, video, reference, *, subject="Player 7"):
+    from injury_analysis.provenance import file_sha256
+    labels = tmp_path / "annotations.json"
+    labels.write_text(json.dumps({"events": [dict(event_id="held-out", annotator="A", subject=subject,
+                                                 angles=[dict(video_sha256=file_sha256(video))],
+                                                 reference=reference)]}))
+    scores = tmp_path / "scores.json"
+    assert main(["score", "--annotations", str(labels), "--runs", str(run), "--output", str(scores)]) == 0
+    return json.loads(scores.read_text())["runs"][0]
+
+
+def test_score_region_stages_and_controls(tmp_path, video, monkeypatch):
+    out = tmp_path / "two-rankings"
+    sent = _install(monkeypatch, verdict=[_verdict(
+        ranking=[_guess("knee")], injuries=_comparison(ranking=[_injury("MCL sprain", "knee")]))])
+    assert _run(video, out) == 0
+    row = _score_case(tmp_path, out, video, dict(side="left", region="knee",
+                                                 structure="medial collateral ligament", aliases=["MCL"]))
+    assert row["reviewer"]["side_correct"] and not row["reviewer"]["region_correct"]
+    assert row["reviewer"]["first_choice_correct"] is False
+    assert row["judge"]["structure_correct"] and row["judge"]["first_choice_correct"]
+    assert row["judge_status"] == "completed"
+    assert row["provenance"]["known_input_tokens"] == 60000
+    assert row["provenance"]["known_output_tokens"] == 3000
+    assert row["provenance"]["known_estimated_cost_usd"] == pytest.approx(.72)
+    assert _score_case(tmp_path, out, video, dict(control=True))["judge"]["false_alarm"]
+    unknown = _score_case(tmp_path, out, video, dict(side="left", region="knee"))
+    assert unknown["judge"]["first_choice_correct"] is None
+    assert unknown["judge"]["structure_correct"] is None
+    assert _score_case(tmp_path, out, video, dict(structure="CL"))["judge"]["structure_correct"] is False
+    assert len(sent) == 3
+    labels = tmp_path / "annotations.json"
+    bad = json.loads(labels.read_text())
+    bad["events"][0]["angles"][0]["video_sha256"] = "1" * 64
+    labels.write_text(json.dumps(bad))
+    assert main(["score", "--annotations", str(labels), "--runs", str(out)]) == 2
+
+
+def test_score_skipped_partial_and_abstention(tmp_path, video, monkeypatch):
+    out = tmp_path / "skipped"
+    assert _run(video, out, "--mock", "--judge-policy", "never") == 0
+    row = _score_case(tmp_path, out, video, dict(control=True))
+    assert row["mock"] and row["reviewer"]["false_alarm"] is False
+    assert row["judge_status"] == "skipped" and row["judge"] is None
+    assert _score_case(tmp_path, out, video, dict(side="right", region="knee",
+                                                 structure="ACL"))["reviewer"]["first_choice_correct"] is False
+    sent = _install(monkeypatch, verdict=[500])
+    out = tmp_path / "partial"
+    assert _run(video, out) == 2
+    row = _score_case(tmp_path, out, video, dict(side="left"))
+    assert row["status"] == "partial" and row["judge"] is None and row["judge_status"] == "failed"
+    assert row["provenance"]["unknown_usage"] and row["reviewer"]["side_correct"]
+    assert len(sent) == 3
+
+
+def test_do_not_credit_second_rank_or_wrong_side(tmp_path, video, monkeypatch):
+    _install(monkeypatch, verdict=[_verdict(injuries=_comparison(
+        ranking=[_injury("Contusion"), _injury("Lateral ankle sprain")]))])
+    out = tmp_path / "test"
+    assert _run(video, out) == 0
+    row = _score_case(tmp_path, out, video, dict(side="right", region="ankle_foot", structure="Lateral ankle"))
+    assert row["reviewer"]["structure_correct"] and not row["reviewer"]["first_choice_correct"]
+    assert row["judge"]["structure_correct"] is False

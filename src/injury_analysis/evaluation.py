@@ -1,7 +1,7 @@
 """Score saved run artifacts against human labels.
 
-This module only reads finished run directories and a labels file. The analysis pipeline never
-imports it and never opens the labels, so labels cannot leak into a model prompt.
+The score command reads saved run directories and a labels file. Only the scoring
+path opens the labels. They are never included in model prompts.
 
 Model agreement is not treated as correct here. Every accuracy number compares a model field
 with a human label for the same video, matched by content hash.
@@ -31,6 +31,7 @@ from injury_analysis.models.schemas import (
     SecondLookArtifact,
 )
 from injury_analysis.video.frames import FrameManifest
+from injury_analysis.region_scoring import Reference, RegionScore, region_summary, score_regions
 
 _FRAME_REFERENCE = re.compile(r"\b[fr]\d{3,}\b")
 
@@ -55,6 +56,7 @@ class EventLabel(APIModel):
     event_id: str = Field(min_length=1)
     annotator: str = Field(min_length=1)
     subject: str | None = None
+    reference: Reference | None = None
     mechanism: MechanismCategory | None = Field(
         default=None,
         description="Optional. Leave null unless the frames alone let the annotator choose a category.",
@@ -117,9 +119,9 @@ def load_annotations(path: Path) -> AnnotationSet:
         raise InjuryAnalysisError(f"Could not read labels from {path}: {exc}") from exc
 
 
-def score_runs(run_dirs: list[Path], annotations: AnnotationSet) -> tuple[list[AngleScore], list[RunScore]]:
+def score_runs(run_dirs: list[Path], annotations: AnnotationSet) -> tuple[list[AngleScore], list[RunScore | RegionScore]]:
     angle_rows: list[AngleScore] = []
-    run_rows: list[RunScore] = []
+    run_rows: list[RunScore | RegionScore] = []
     for run_dir in run_dirs:
         angles, runs = score_run(run_dir, annotations)
         angle_rows.extend(angles)
@@ -136,7 +138,9 @@ _REQUIRED = (
 )
 
 
-def score_run(run_dir: Path, annotations: AnnotationSet) -> tuple[list[AngleScore], list[RunScore]]:
+def score_run(run_dir: Path, annotations: AnnotationSet) -> tuple[list[AngleScore], list[RunScore | RegionScore]]:
+    if (run_dir / "region_report.json").exists() or (run_dir / "judge_decision.json").exists():
+        return [], score_regions(run_dir, annotations)
     missing = [name for name in _REQUIRED if not (run_dir / name).is_file()]
     if missing:
         raise InjuryAnalysisError(f"{run_dir} is not a finished run. Missing: {', '.join(missing)}")
@@ -167,7 +171,7 @@ def score_run(run_dir: Path, annotations: AnnotationSet) -> tuple[list[AngleScor
         passes["second_look"], stage_frames["second_look"] = second_look
 
     angle_rows: list[AngleScore] = []
-    run_rows: list[RunScore] = []
+    run_rows: list[RunScore | RegionScore] = []
     for event in events:
         labels = {angle.video_sha256: angle for angle in event.angles}
         for stage, report in passes.items():
@@ -210,8 +214,12 @@ def _second_look_pass(run_dir: Path):
     return SimpleNamespace(observations=observations), review_manifest
 
 
-def summarize(angle_rows: list[AngleScore], run_rows: list[RunScore]) -> str:
+def summarize(angle_rows: list[AngleScore], run_rows: list[RunScore | RegionScore]) -> str:
     """Markdown summary per run and stage. Counts are shown so small samples are not overstated."""
+    regions = [row for row in run_rows if isinstance(row, RegionScore)]
+    legacy = [row for row in run_rows if isinstance(row, RunScore)]
+    if regions and not legacy:
+        return region_summary(regions)
     lines = [
         "| Run | Stage | Onset found | Mean onset error (s) | Contact correct | Side correct |",
         "| --- | --- | --- | --- | --- | --- |",
@@ -235,17 +243,17 @@ def summarize(angle_rows: list[AngleScore], run_rows: list[RunScore]) -> str:
             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
     )
-    for row in run_rows:
+    for row in legacy:
         lines.append(
             f"| {row.run} | {row.event_id} | {row.annotator} | {row.leading_candidate} | "
             f"{_value(row.mechanism_correct)} | {row.judge_ranking_decision} | "
             f"{row.judge_claims_citing_uncited_frames}/{row.judge_claims} | {_value(row.model_calls)} | "
             f"{_value(row.input_tokens)} | {_value(row.output_tokens)} | {_value(row.model_latency_s)} |"
         )
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines) + "\n" + ("\n" + region_summary(regions) if regions else "")
 
 
-def write_scores(path: Path, angle_rows: list[AngleScore], run_rows: list[RunScore]) -> None:
+def write_scores(path: Path, angle_rows: list[AngleScore], run_rows: list[RunScore | RegionScore]) -> None:
     payload = {
         "angles": [asdict(row) for row in angle_rows],
         "runs": [asdict(row) for row in run_rows],

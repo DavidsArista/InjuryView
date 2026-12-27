@@ -126,7 +126,7 @@ python -m injury_analysis native-video \
   judge's inputs, `video_reads.jsonl` for requests and frame IDs,
   `decision_manifest.json` for source timestamps, and `usage.jsonl` for live estimates.
   A stopped run can contain prepared frames that never reached the model. Check
-  `run_config.json` for completion. The existing multi-stage `score` and `--judges-only`
+  `run_config.json` for completion. The original multi-stage `score` and `--judges-only`
   commands require the separate observer and candidate artifacts produced by `analyze`.
 
 ### Architecture A+ · Video preparation and two Astra reviews
@@ -317,7 +317,7 @@ is a plausible location. `injuries.preference` and `injuries.rationale` explain
 the choice. The judge receives the observation rows and viewing limitations
 without either ranking or the first mechanism assessment.
 
-Use the comparison table in `details.md` for manual scoring against independent
+See [offline scoring for Architecture C](scoring.md) and [partial judge recovery](architecture.md#recover-a-partial-judge). Use the comparison table in `details.md` for manual scoring against independent
 references after the run. Score the leading side and region, movement mechanism
 and first injury type separately. Leave missing reference labels unscored.
 Agreement between models alone does not count as a correct answer.
@@ -527,6 +527,8 @@ The tests build short synthetic videos with ffmpeg. They check presentation time
 An autouse fixture in `tests/conftest.py` keeps the tests away from real credentials. It stops the project `.env` from loading, removes provider variables, and blocks network connections. A key in `.env` cannot be used by `pytest`.
 
 ## Scoring against human labels
+
+For `native-video --adaptive-finder`, see [Architecture C scoring](scoring.md). The instructions below cover the original `analyze` pipeline.
 
 Scoring compares saved artifacts with labels a person wrote from the frames. It makes no model calls, and the analysis pipeline never opens the labels file. Agreement between the two observer passes is not treated as accuracy.
 

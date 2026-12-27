@@ -4,7 +4,9 @@
 
 **Six attempts, five judge verdicts, one incomplete run.** On the five completed comparisons, the updated judge's first choice matched the reported side and structure in five cases. The previous judge and the updated first reviewer each matched three. All five updated verdicts were tentative.
 
-These are selected development examples. Williams and Milton were known misses used to refine the design. The other three completed cases are widely reported plays that a model might recognize. The exercise cannot estimate performance on unfamiliar footage.
+**No completed case is a clean held-out test.** Purdy, Parsons and Rodgers predate the [model’s May 18, 2026 knowledge cutoff](https://developers.openai.com/api/docs/models/gpt-6.3-astra). Williams and Milton were known misses used to refine the design. The other three completed cases are widely reported plays that a model might recognize. The exercise cannot estimate performance on unfamiliar footage.
+
+The [earlier review](research-history/OPUS_ARCHITECTURE_REVIEW.md#7-independently-verified-performance) reported 7/7 first-choice structure matches on pre-cutoff plays and 3/14 on later plays. Those are scored runs across earlier workflows with repeated cases and unequal footage quality. They are separate from the six pairs below. Prior exposure is a possible explanation for the gap.
 
 ## First-ranked explanations
 
@@ -33,7 +35,7 @@ Compare the **first choice only** with the publicly reported side and anatomical
 
 ## How the comparison was made
 
-Each pair used the same source clips, angles and subject description. The updated runs used the Astra Medium planner, High reviewer and Medium judge with `--adaptive-finder --judge-policy always --max-cost-usd 2`. The earlier runs used the Sol finder. The earlier versions also differed in their prompts across cases. The comparison does not isolate the effect of frame selection or the judge.
+Each pair used the same source clips, angles and subject description. The updated runs used the Astra Medium planner, High reviewer and Medium judge with `--adaptive-finder --judge-policy always --max-cost-usd 2`. The earlier runs used the Sol finder. The earlier versions also differed in their prompts across cases. The second Richardson judge attempt was a manual retry with the same frames and review. The current [recovery workflow](architecture.md#recover-a-partial-judge) was added afterward. The comparison does not isolate the effect of frame selection or the judge.
 
 Each row represents one selected pair. Images can differ between the earlier and updated runs. A judge sees the same images as its reviewer plus the observation table and limitations. It does not see the reviewer's rankings. Shared inputs can lead both calls to make the same mistake.
 
@@ -43,6 +45,14 @@ Each row represents one selected pair. Images can differ between the earlier and
 | Mean per completed case | $0.97 | $1.12 |
 
 The six updated attempts totaled **$6.51 in known estimated usage**, including $0.89554 for Richardson’s planner and first review. The two rejected judge requests returned no token usage. Totals use unrounded logs and can differ from the sum of displayed rows. These estimates reflect the recorded usage and may differ from provider charges.
+
+The judge accounted for $2.08 of $5.62 in completed runs (37%). The first reviewer already matched the three older plays. The judge changed both design cases. This sample cannot establish the value of a judge on new plays. The five complete runs averaged 166 seconds.
+
+## Audit trail
+
+The initial comparison was scored manually. An offline recheck using the [retrospective reference labels](../eval/architecture-c-labels.json) reproduced the side, region and structure comparisons from the local artifacts. Those labels were written after seeing the results. [How to score future cases](scoring.md) explains how to separate labels from model input and handle uninjured controls.
+
+The [public export](../eval/architecture-c.json) includes the source video hashes and recorded token counts. Historical commit IDs are null because the runs preceded Git version capture. A later commit cannot identify the exact uncommitted code that produced them. Reproducing the automated scoring requires the local run artifacts.
 
 ## What would make this stronger?
 

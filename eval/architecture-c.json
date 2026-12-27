@@ -26,21 +26,33 @@
           "stage": "find_moments",
           "effort": "low",
           "images": 73,
-          "estimated_cost_usd": 0.0595275
+          "estimated_cost_usd": 0.0595275,
+          "input_tokens": 22771,
+          "output_tokens": 260
         },
         {
           "stage": "region_review",
           "effort": "high",
           "images": 109,
-          "estimated_cost_usd": 0.53622
+          "estimated_cost_usd": 0.53622,
+          "input_tokens": 30990,
+          "output_tokens": 5658
         },
         {
           "stage": "native_judge",
           "effort": "medium",
           "images": 109,
-          "estimated_cost_usd": 0.42011
+          "estimated_cost_usd": 0.42011,
+          "input_tokens": 33087,
+          "output_tokens": 2231
         }
-      ]
+      ],
+      "git_commit": null,
+      "video_sha256": {
+        "sideline": "01d317b1a34689e2fca2e63d48789563b198536a8337e726d6b59b00ff176d2d"
+      },
+      "known_input_tokens": 86848,
+      "known_output_tokens": 8149
     },
     "updated": {
       "status": "completed",
@@ -67,21 +79,33 @@
           "stage": "find_moments",
           "effort": "medium",
           "images": 73,
-          "estimated_cost_usd": 0.24628
+          "estimated_cost_usd": 0.24628,
+          "input_tokens": 22888,
+          "output_tokens": 435
         },
         {
           "stage": "region_review",
           "effort": "high",
           "images": 103,
-          "estimated_cost_usd": 0.51302
+          "estimated_cost_usd": 0.51302,
+          "input_tokens": 30282,
+          "output_tokens": 5255
         },
         {
           "stage": "native_judge",
           "effort": "medium",
           "images": 103,
-          "estimated_cost_usd": 0.4167
+          "estimated_cost_usd": 0.4167,
+          "input_tokens": 32270,
+          "output_tokens": 2350
         }
-      ]
+      ],
+      "git_commit": null,
+      "video_sha256": {
+        "sideline": "01d317b1a34689e2fca2e63d48789563b198536a8337e726d6b59b00ff176d2d"
+      },
+      "known_input_tokens": 85440,
+      "known_output_tokens": 8040
     }
   },
   {
@@ -111,21 +135,34 @@
           "stage": "find_moments",
           "effort": "low",
           "images": 74,
-          "estimated_cost_usd": 0.06318
+          "estimated_cost_usd": 0.06318,
+          "input_tokens": 22992,
+          "output_tokens": 570
         },
         {
           "stage": "region_review",
           "effort": "high",
           "images": 103,
-          "estimated_cost_usd": 0.61967
+          "estimated_cost_usd": 0.61967,
+          "input_tokens": 30603,
+          "output_tokens": 7841
         },
         {
           "stage": "native_judge",
           "effort": "medium",
           "images": 103,
-          "estimated_cost_usd": 0.43481
+          "estimated_cost_usd": 0.43481,
+          "input_tokens": 32693,
+          "output_tokens": 2697
         }
-      ]
+      ],
+      "git_commit": null,
+      "video_sha256": {
+        "wide": "3742031a255c8f123686b31d35b1ce046add11a1900caa17f5b8b85ea95615e0",
+        "field": "1adde04f73d278da4b8a63c7c73f85c288c342bc641b64b898edc5858f89744b"
+      },
+      "known_input_tokens": 86288,
+      "known_output_tokens": 11108
     },
     "updated": {
       "status": "completed",
@@ -152,21 +189,34 @@
           "stage": "find_moments",
           "effort": "medium",
           "images": 74,
-          "estimated_cost_usd": 0.26025
+          "estimated_cost_usd": 0.26025,
+          "input_tokens": 23109,
+          "output_tokens": 729
         },
         {
           "stage": "region_review",
           "effort": "high",
           "images": 91,
-          "estimated_cost_usd": 0.54425
+          "estimated_cost_usd": 0.54425,
+          "input_tokens": 30417,
+          "output_tokens": 6002
         },
         {
           "stage": "native_judge",
           "effort": "medium",
           "images": 91,
-          "estimated_cost_usd": 0.42483
+          "estimated_cost_usd": 0.42483,
+          "input_tokens": 32383,
+          "output_tokens": 2525
         }
-      ]
+      ],
+      "git_commit": null,
+      "video_sha256": {
+        "wide": "3742031a255c8f123686b31d35b1ce046add11a1900caa17f5b8b85ea95615e0",
+        "field": "1adde04f73d278da4b8a63c7c73f85c288c342bc641b64b898edc5858f89744b"
+      },
+      "known_input_tokens": 85909,
+      "known_output_tokens": 9256
     }
   },
   {
@@ -196,21 +246,34 @@
           "stage": "find_moments",
           "effort": "low",
           "images": 45,
-          "estimated_cost_usd": 0.047845
+          "estimated_cost_usd": 0.047845,
+          "input_tokens": 18026,
+          "output_tokens": 278
         },
         {
           "stage": "region_review",
           "effort": "high",
           "images": 114,
-          "estimated_cost_usd": 0.47255
+          "estimated_cost_usd": 0.47255,
+          "input_tokens": 30219,
+          "output_tokens": 4259
         },
         {
           "stage": "native_judge",
           "effort": "medium",
           "images": 114,
-          "estimated_cost_usd": 0.3967
+          "estimated_cost_usd": 0.3967,
+          "input_tokens": 32098,
+          "output_tokens": 1893
         }
-      ]
+      ],
+      "git_commit": null,
+      "video_sha256": {
+        "field": "762f96726d056ad4df614d1006e8571df7bba411af860e3c7dd18eee18eaa089",
+        "elevated": "1b7fb3d2b3f74b1746b12c88d4bce6bd7a725fba13051ff36fb16b3f4569892c"
+      },
+      "known_input_tokens": 80343,
+      "known_output_tokens": 6430
     },
     "updated": {
       "status": "completed",
@@ -237,21 +300,34 @@
           "stage": "find_moments",
           "effort": "medium",
           "images": 45,
-          "estimated_cost_usd": 0.21108
+          "estimated_cost_usd": 0.21108,
+          "input_tokens": 18160,
+          "output_tokens": 737
         },
         {
           "stage": "region_review",
           "effort": "high",
           "images": 91,
-          "estimated_cost_usd": 0.48388
+          "estimated_cost_usd": 0.48388,
+          "input_tokens": 29632,
+          "output_tokens": 4689
         },
         {
           "stage": "native_judge",
           "effort": "medium",
           "images": 91,
-          "estimated_cost_usd": 0.41386
+          "estimated_cost_usd": 0.41386,
+          "input_tokens": 31522,
+          "output_tokens": 2466
         }
-      ]
+      ],
+      "git_commit": null,
+      "video_sha256": {
+        "field": "762f96726d056ad4df614d1006e8571df7bba411af860e3c7dd18eee18eaa089",
+        "elevated": "1b7fb3d2b3f74b1746b12c88d4bce6bd7a725fba13051ff36fb16b3f4569892c"
+      },
+      "known_input_tokens": 79314,
+      "known_output_tokens": 7892
     }
   },
   {
@@ -281,21 +357,33 @@
           "stage": "find_moments",
           "effort": "low",
           "images": 32,
-          "estimated_cost_usd": 0.034305
+          "estimated_cost_usd": 0.034305,
+          "input_tokens": 11926,
+          "output_tokens": 449
         },
         {
           "stage": "region_review",
           "effort": "high",
           "images": 69,
-          "estimated_cost_usd": 0.49869
+          "estimated_cost_usd": 0.49869,
+          "input_tokens": 29225,
+          "output_tokens": 5161
         },
         {
           "stage": "native_judge",
           "effort": "medium",
           "images": 69,
-          "estimated_cost_usd": 0.36858
+          "estimated_cost_usd": 0.36858,
+          "input_tokens": 31090,
+          "output_tokens": 1442
         }
-      ]
+      ],
+      "git_commit": null,
+      "video_sha256": {
+        "broadcast": "3a34ca1323bd81bd4aae8af8e70d139174d457426c987938769b0b6351affd39"
+      },
+      "known_input_tokens": 72241,
+      "known_output_tokens": 7052
     },
     "updated": {
       "status": "completed",
@@ -322,21 +410,33 @@
           "stage": "find_moments",
           "effort": "medium",
           "images": 32,
-          "estimated_cost_usd": 0.1408
+          "estimated_cost_usd": 0.1408,
+          "input_tokens": 12060,
+          "output_tokens": 505
         },
         {
           "stage": "region_review",
           "effort": "high",
           "images": 65,
-          "estimated_cost_usd": 0.48689
+          "estimated_cost_usd": 0.48689,
+          "input_tokens": 29517,
+          "output_tokens": 4793
         },
         {
           "stage": "native_judge",
           "effort": "medium",
           "images": 65,
-          "estimated_cost_usd": 0.39331
+          "estimated_cost_usd": 0.39331,
+          "input_tokens": 31483,
+          "output_tokens": 1962
         }
-      ]
+      ],
+      "git_commit": null,
+      "video_sha256": {
+        "broadcast": "3a34ca1323bd81bd4aae8af8e70d139174d457426c987938769b0b6351affd39"
+      },
+      "known_input_tokens": 73060,
+      "known_output_tokens": 7260
     }
   },
   {
@@ -366,21 +466,34 @@
           "stage": "find_moments",
           "effort": "low",
           "images": 36,
-          "estimated_cost_usd": 0.032685
+          "estimated_cost_usd": 0.032685,
+          "input_tokens": 11578,
+          "output_tokens": 374
         },
         {
           "stage": "region_review",
           "effort": "high",
           "images": 78,
-          "estimated_cost_usd": 0.46848
+          "estimated_cost_usd": 0.46848,
+          "input_tokens": 29464,
+          "output_tokens": 4346
         },
         {
           "stage": "native_judge",
           "effort": "medium",
           "images": 78,
-          "estimated_cost_usd": 0.39009
+          "estimated_cost_usd": 0.39009,
+          "input_tokens": 31209,
+          "output_tokens": 1950
         }
-      ]
+      ],
+      "git_commit": null,
+      "video_sha256": {
+        "side": "5967f31ba52114b650855e2ce1e66131f320723d7458bfc15566b2be22a714bf",
+        "front": "a763db3e23df2ef4bd51e460567cbdb445ef4f50279a0b336acdd42c1d6be9f1"
+      },
+      "known_input_tokens": 72251,
+      "known_output_tokens": 6670
     },
     "updated": {
       "status": "completed",
@@ -407,21 +520,34 @@
           "stage": "find_moments",
           "effort": "medium",
           "images": 36,
-          "estimated_cost_usd": 0.14608
+          "estimated_cost_usd": 0.14608,
+          "input_tokens": 11712,
+          "output_tokens": 724
         },
         {
           "stage": "region_review",
           "effort": "high",
           "images": 86,
-          "estimated_cost_usd": 0.50639
+          "estimated_cost_usd": 0.50639,
+          "input_tokens": 30287,
+          "output_tokens": 5088
         },
         {
           "stage": "native_judge",
           "effort": "medium",
           "images": 86,
-          "estimated_cost_usd": 0.43108
+          "estimated_cost_usd": 0.43108,
+          "input_tokens": 32192,
+          "output_tokens": 2729
         }
-      ]
+      ],
+      "git_commit": null,
+      "video_sha256": {
+        "side": "5967f31ba52114b650855e2ce1e66131f320723d7458bfc15566b2be22a714bf",
+        "front": "a763db3e23df2ef4bd51e460567cbdb445ef4f50279a0b336acdd42c1d6be9f1"
+      },
+      "known_input_tokens": 74191,
+      "known_output_tokens": 8541
     }
   },
   {
@@ -451,21 +577,35 @@
           "stage": "find_moments",
           "effort": "low",
           "images": 89,
-          "estimated_cost_usd": 0.075825
+          "estimated_cost_usd": 0.075825,
+          "input_tokens": 27518,
+          "output_tokens": 703
         },
         {
           "stage": "region_review",
           "effort": "high",
           "images": 91,
-          "estimated_cost_usd": 0.52953
+          "estimated_cost_usd": 0.52953,
+          "input_tokens": 29829,
+          "output_tokens": 5781
         },
         {
           "stage": "native_judge",
           "effort": "medium",
           "images": 91,
-          "estimated_cost_usd": 0.39652
+          "estimated_cost_usd": 0.39652,
+          "input_tokens": 31876,
+          "output_tokens": 1944
         }
-      ]
+      ],
+      "git_commit": null,
+      "video_sha256": {
+        "wide": "90e08ff5c19a7638884feaa230eac5b381fa9320f6c88aecc98d60276fd623fc",
+        "field": "bf79dea9f2489abac1e5b1d49c14f9da7bb761906b990d8d2d01df88110dfb51",
+        "sideline": "6e0c6e4307787014c0319c548930b21beb05c8cc1550c87f8faf7a11a07913e3"
+      },
+      "known_input_tokens": 89223,
+      "known_output_tokens": 8428
     },
     "updated": {
       "status": "stopped",
@@ -487,28 +627,44 @@
           "stage": "find_moments",
           "effort": "medium",
           "images": 89,
-          "estimated_cost_usd": 0.31388
+          "estimated_cost_usd": 0.31388,
+          "input_tokens": 27652,
+          "output_tokens": 934
         },
         {
           "stage": "region_review",
           "effort": "high",
           "images": 88,
-          "estimated_cost_usd": 0.58166
+          "estimated_cost_usd": 0.58166,
+          "input_tokens": 29430,
+          "output_tokens": 7184
         },
         {
           "stage": "native_judge",
           "effort": "medium",
           "images": 88,
-          "estimated_cost_usd": null
+          "estimated_cost_usd": null,
+          "input_tokens": null,
+          "output_tokens": null
         },
         {
           "stage": "native_judge",
           "effort": "medium",
           "images": 88,
-          "estimated_cost_usd": null
+          "estimated_cost_usd": null,
+          "input_tokens": null,
+          "output_tokens": null
         }
       ],
-      "failure": "HTTP 429 on both judge attempts. No usage returned for either."
+      "failure": "HTTP 429 on both judge attempts. No usage returned for either.",
+      "git_commit": null,
+      "video_sha256": {
+        "wide": "90e08ff5c19a7638884feaa230eac5b381fa9320f6c88aecc98d60276fd623fc",
+        "field": "bf79dea9f2489abac1e5b1d49c14f9da7bb761906b990d8d2d01df88110dfb51",
+        "sideline": "6e0c6e4307787014c0319c548930b21beb05c8cc1550c87f8faf7a11a07913e3"
+      },
+      "known_input_tokens": 57082,
+      "known_output_tokens": 8118
     }
   }
 ]

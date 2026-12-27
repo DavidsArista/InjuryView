@@ -136,6 +136,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     native = subparsers.add_parser("native-video", help="Let Astra inspect silent local clips using video_read")
+    native.add_argument("--resume-judge", action="store_true",
+                        help="Resume a partial Architecture C judge using the same arguments and total budget")
     native.add_argument("--video", required=True, action="append", type=Path)
     native.add_argument("--label", action="append", help="One name per angle, required for multiple videos")
     native.add_argument("--subject", action="append", help="Player to follow, then optional other players")
@@ -295,10 +297,13 @@ def main(argv: list[str] | None = None) -> int:
                                      muse_investigator=args.muse_investigator, a_plus=args.a_plus,
                                      preparation_effort=args.preparation_effort, judge_effort=args.judge_effort,
                                      structured_judge=args.structured_judge, subscription=subscription,
-                                     sol_finder=args.sol_finder, judge_policy=args.judge_policy)
+                                     sol_finder=args.sol_finder, judge_policy=args.judge_policy,
+                                     resume_judge=args.resume_judge)
             report = config.output_dir / "report.md"
             print(report.read_text().removeprefix("# "))
-            if subscription:
+            if args.resume_judge:
+                print(f"Estimated API spend across invocations: ${spent:.4f}")
+            elif subscription:
                 print("Codex with ChatGPT · Subscription usage · No provider API calls")
             else:
                 print(f"Estimated API spend for this invocation: ${spent:.4f}")

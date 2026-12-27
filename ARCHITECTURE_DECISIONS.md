@@ -4,6 +4,12 @@ A running record of what we chose, why, and what would change it. Newest entry f
 
 ---
 
+## Architecture C · Recovery and offline evaluation
+
+The six-case development comparison left one valid review without a judge verdict. New runs save the review first, report partial outcomes explicitly and support [judge-only recovery](docs/architecture.md#recover-a-partial-judge) under the original total limit. Rate-limit retries are separate from structural corrections. Unknown spending blocks a resume.
+
+[Offline scoring](docs/scoring.md) compares first choices against separate labels and preserves missing verdicts. The [published results](docs/evaluation.md) still describe the original runs. The reader now shares source metadata and decodes the union of chosen timestamps once per angle per phase. The prompt text and selection policy are unchanged.
+
 ## Architecture C revision · Astra plans close-ups for competing explanations
 
 The previous finder concentrated its fastest sampling on one part of the

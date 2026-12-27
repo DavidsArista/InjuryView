@@ -20,6 +20,8 @@ These are separate calls to the same model family. The planner influences what t
 
 The planner can request a close-up during the lead-up, contact, reaction or exit. Several explanations can share one window. The local reader maps those requests to source frames. A default run allows 180 review images and 22,000 image patches, with crops reduced to a maximum long side of 640 pixels. Larger windows and additional angles compete for that budget.
 
+The local reader probes and fingerprints each source once. It decodes the preview timestamps in one pass per angle. Once the planner has chosen windows, it decodes their combined timestamps in a second pass per angle. Overlapping crops use separate copies of a shared source image, in the original request order.
+
 Each angle has its own playback clock. Frame IDs identify samples within a run. They can include multiple crops of the same instant, and their numeric order can differ from time order. Use the angle and timestamp in the manifest to reconstruct a sequence.
 
 ### What counts as evidence
@@ -41,15 +43,26 @@ python -m injury_analysis native-video \
   --max-cost-usd 2 --output runs/play-01
 ```
 
-Repeat the `--video` and `--label` pair for each additional angle. Use a neutral player description. Keep the expected outcome out of the request. The comparison used `always` to request a judge on every review. The default `auto` calls the judge only on specified uncertainty checks. See the [judge rules](cli.md#architecture-c--adaptive-capture-and-conditional-judging).
+Repeat the `--video` and `--label` pair for each additional angle. Use a neutral player description. Architecture C checks subjects and angle labels against a [visual vocabulary](../src/injury_analysis/config.py). Describe the position, number and colors, for example `Player 7 in white`. For angles use terms like `wide`, `front`, `sideline` or `angle2`. This reduces text leakage. Broadcast graphics and recognizable uniforms can still reveal identity. Keep the expected outcome out of the request. The comparison used `always` to request a judge on every review. The default `auto` calls the judge only on specified uncertainty checks. See the [judge rules](cli.md#architecture-c--adaptive-capture-and-conditional-judging).
 
 The cost limit is an estimate for this invocation. Before starting a generation, the runner checks whether the remaining allowance can accommodate it. A low allowance can stop a run before judgment. A transport failure can leave only partial output. Check completion before interpreting any result.
+
+## Recover a partial judge
+
+The runner saves the validated reviewer output before requesting judgment. On an HTTP 429 it waits and retries the rejected request once, unless the error indicates exhausted quota or a long wait. A timeout can leave the bill unknown, so it gets no automatic retry. A structural validation correction has a separate allowance. Every generation is checked against the remaining estimated budget.
+
+If the requested judge fails, the CLI exits with status 2 and writes a **partial** report. The first review remains available. A skipped judge under `auto` or `never` is a completed review. Check `run_config.json` before treating either as a judged result.
+
+For a new-format partial checkpoint, repeat the **same command** with `--resume-judge` appended, including the original output directory, subjects, angles and total cost limit. This can make a **paid judge request**. It reuses the saved frames, checks the source hashes and judge request fingerprint and subtracts logged costs from the original allowance. It will not redo planning or review. If the budget was already insufficient, resuming under the same limit cannot fix that.
+
+Unknown usage, a changed request, a completed run or an older directory without a checkpoint prevents recovery. Keep the original directory intact for inspection. The earlier Richardson run is available for offline scoring only.
 
 ## Inspect the output
 
 | Question | Local artifact |
 | --- | --- |
 | Did it finish, and which stage supplied the answer? | `run_config.json` |
+| What survived a judge failure? | `first_review.json`, `region_report.json` and the partial Markdown reports |
 | What did the model favor and why? | `report.md`, `details.md` |
 | What did the planner request? | `capture_plan.json`, `moments.json` |
 | Where did a cited frame come from? | `decision_manifest.json`, `video_reads.jsonl`, `frames/` |
@@ -66,3 +79,6 @@ In the structured report, `same_first_choice` compares the side and region only.
 - [Observation table and evidence validation](../src/injury_analysis/models/region_table.py)
 - [Markdown reports](../src/injury_analysis/stages/region_report.py)
 - [Architecture C tests](../tests/test_sol_finder.py)
+
+
+[Score these artifacts offline](scoring.md). New runs record source hashes, the Git revision and working tree state when available, model settings, known token totals, usage uncertainty and the cumulative estimated spend. The per-request log retains returned model IDs when supplied.

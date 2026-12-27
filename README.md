@@ -33,9 +33,11 @@ The current experiment, **Architecture C**, keeps an overview of every angle and
 
 ## What happened in testing
 
-Of six selected development cases, five produced a judge verdict. In those five, the judge's first choice matched the publicly reported side and injured structure. The reviewer matched three. The sixth judge request hit a rate limit twice.
+**We have no held-out accuracy result yet.** Five of six selected replays produced judge verdicts. Three plays predate the [model’s May 18, 2026 knowledge cutoff](https://developers.openai.com/api/docs/models/gpt-6.3-astra). The other two guided the design. On those five, the reviewer matched the reported side and structure three times. The judge matched all five, changing the first choice on exactly the two design cases. The sixth judge request hit a rate limit twice.
 
-The five completed runs averaged **$1.12** in estimated API usage. Two cases guided the design, and the model may recognize well-known plays. These results cannot establish accuracy on new footage. [Review the case table, sources, costs and scoring rules](docs/evaluation.md).
+Why the cutoff matters here is visible in the [earlier evaluation](docs/research-history/OPUS_ARCHITECTURE_REVIEW.md#7-independently-verified-performance). Across earlier workflows, the leading structure matched in **7 of 7** scored runs on older plays and **3 of 14** on later plays. The groups included repeated cases, different footage and different model settings. That gap raises a question about recognition without establishing its cause.
+
+The five completed Architecture C runs averaged **166 seconds** and **$1.12** in estimated API usage, including a judge on every run. [See the cases, costs and scoring rules](docs/evaluation.md) or [score a saved run offline](docs/scoring.md).
 
 ## Try it offline
 

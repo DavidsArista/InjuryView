@@ -53,7 +53,9 @@ def render_region_summary(report: RegionReport, *, mock: bool) -> str:
     else:
         sections = ["# No supported injury area", verdict.rationale, verdict.injuries.rationale]
     first = _first(report.first_review.ranking)
-    if report.verdict is None:
+    if report.judge_error:
+        sections.insert(0, f"> **Partial result · first review only.** No judge verdict. {report.judge_error}")
+    elif report.verdict is None:
         sections.append(f"The first review is final. No judge ran (policy {report.judge_policy}).")
     else:
         if report.same_first_choice:
@@ -104,10 +106,13 @@ def render_region_details(report: RegionReport, library: VideoLibrary, session: 
         source += f" · {ASTRA_MODEL} {session.judge_effort} judged"
     if session.config.mock:
         source = "Offline fixture · No live analysis"
+    judge_status = "failed" if report.judge_error else ("ran" if verdict else "skipped")
     lines = ["# Region review", "", source, "",
              "> These are possibilities based on visible movement. Video alone cannot establish a diagnosis.", "",
-             f"Judge policy **{report.judge_policy}** · Judge {'ran' if verdict else 'skipped'}", "",
+             f"Judge policy **{report.judge_policy}** · Judge {judge_status}", "",
              *[f"- {reason}" for reason in report.judge_reasons or ["No automatic triggers"]], ""]
+    if report.judge_error:
+        lines += [f"> **Partial result · no judge verdict.** {report.judge_error}", ""]
     lines += ["## Compare with independent reference labels", "",
               "| Assessment | Leading location | Proposed mechanism | #1 injury guess |",
               "|---|---|---|---|"]
@@ -120,6 +125,8 @@ def render_region_details(report: RegionReport, library: VideoLibrary, session: 
         lines += [*assessment("Final ranking (judge)", verdict),
                   f"Most useful missing view: {verdict.most_useful_missing_view}", ""]
     title = "First ranking, hidden from the judge" if verdict else "Final ranking (first review)"
+    if report.judge_error:
+        title = "First review only"
     lines += [*assessment(title, first),
               "## Body region table", "",
               "| Area | Visible | Unusual load | Pattern | Contact | Alignment | Afterward | Equipment | Frames |",

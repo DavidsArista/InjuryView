@@ -10,12 +10,13 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Literal, TypeVar
 
-from openai import OpenAIError
+from openai import OpenAIError, RateLimitError
 from pydantic import Field, ValidationError
 
 from injury_analysis.config import RunConfig
 from injury_analysis.constants import ASTRA_MODEL
-from injury_analysis.errors import RunStopped
+from injury_analysis.errors import InjuryAnalysisError, RunStopped
+from injury_analysis.provenance import request_fingerprint
 from injury_analysis.models.model_adapter import ModelRequest, render_prompt_log
 from injury_analysis.models.native import NativeSession, _images, _output_text
 from injury_analysis.models.pro import _astra_input, _cost
@@ -100,6 +101,7 @@ class RegionReport(APIModel):
     judge_reasons: list[str]
     final_source: Literal["review", "judge"]
     wording_warnings: list[str]
+    judge_error: str | None = None
 
 
 FIND_MOMENTS = """Plan a closer inspection from the full sequence of silent previews.
@@ -167,15 +169,7 @@ def _count(read: dict) -> int:
 
 
 def _take(library: VideoLibrary, reads: list[dict]) -> None:
-    """Use the same logged, timestamped reader as every other native run."""
-    for read in reads:
-        reply = library.respond(dict(
-            type="video_read_call", execution="client", status="completed", call_id=read["name"],
-            video_id=read["key"], start_seconds=read["start"], end_seconds=read["end"], modalities=["frames"],
-            frames=dict(fps=read["fps"], size=read["size"], crop=read["crop"]),
-        ))
-        if isinstance(reply["output"], str):
-            raise RunStopped(f"Could not capture {read['name']}. {reply['output']}")
+    library.capture_batch(reads)
 
 
 def _overview(library: VideoLibrary, fps: float, limit: int, name: str) -> list[dict]:
@@ -329,18 +323,41 @@ class AdaptiveSession(NativeSession):
         self.judge_policy = judge_policy
         self.moments: list[dict] = []
         self.hypotheses: list[CaptureHypothesis] = []
+        self.video_hashes: dict[str, str | None] = {}
+        self.judge_fingerprint: str | None = None
+        self.judge_offset = 0
 
-    def run(self) -> tuple[VideoLibrary, RegionReport]:
+    def run(self, *, saved: VideoLibrary | None = None) -> tuple[VideoLibrary, RegionReport]:
         directory = self.config.output_dir
-        library = self._capture()
         subject = subject_block(self.config.subjects)
-        review = self._ask(library, "region_review", CONTACT_TABLE, subject + "Review the labeled frames.",
-                           ContactReview, ASTRA_MODEL, self.effort, lambda r: check_review(r, library.manifest)[0])
+        review_path = directory / "first_review.json"
+        if saved is None:
+            library = self._capture()
+            review = self._ask(library, "region_review", CONTACT_TABLE, subject + "Review the labeled frames.",
+                               ContactReview, ASTRA_MODEL, self.effort, lambda r: check_review(r, library.manifest)[0])
+            review_path.write_text(review.model_dump_json(indent=2) + "\n")
+        else:
+            library = saved
+            self.hypotheses = MomentPlan.model_validate_json((directory / "capture_plan.json").read_text()).hypotheses
+            self.moments = json.loads((directory / "moments.json").read_text())
+            review = ContactReview.model_validate_json(review_path.read_text())
+            if check_review(review, library.manifest)[0]:
+                raise RunStopped("The saved review no longer passes validation.")
+            self.judge_offset = max((int(p.stem.split("-")[-1])
+                                     for p in (directory / "responses").glob("native_judge-*.json")), default=0)
         reasons = judge_reasons(review)
         judge = self.judge_policy == "always" or (self.judge_policy == "auto" and bool(reasons))
         decision = dict(policy=self.judge_policy, requested=judge, reasons=reasons)
-        (directory / "judge_decision.json").write_text(json.dumps(decision, indent=2) + "\n")
-        verdict = self._judge(library, subject, review) if judge else None
+        if saved is None:
+            (directory / "judge_decision.json").write_text(json.dumps(decision, indent=2) + "\n")
+        elif not judge or decision != json.loads((directory / "judge_decision.json").read_text()):
+            raise RunStopped("Judge routing changed since the original review.")
+        verdict, judge_error = None, None
+        if judge:
+            try:
+                verdict = self._judge(library, subject, review)
+            except RunStopped as exc:
+                judge_error = str(exc)
         warnings = check_review(review, library.manifest)[1]
         agreement = None
         if verdict is not None:
@@ -352,7 +369,8 @@ class AdaptiveSession(NativeSession):
             agreement = firsts[0] == firsts[1]
         report = RegionReport(first_review=review, verdict=verdict, same_first_choice=agreement,
                               judge_policy=self.judge_policy, judge_reasons=reasons,
-                              final_source="judge" if judge else "review", wording_warnings=warnings)
+                              final_source="judge" if verdict is not None else "review",
+                              wording_warnings=warnings, judge_error=judge_error)
         (directory / "region_report.json").write_text(report.model_dump_json(indent=2) + "\n")
         return library, report
 
@@ -377,6 +395,7 @@ class AdaptiveSession(NativeSession):
         folder = self.config.output_dir / "previews"
         folder.mkdir()
         previews = VideoLibrary(self.config.model_copy(update=dict(output_dir=folder, max_frames=PREVIEW_LIMIT)))
+        self.video_hashes = {clip.clip_id: clip.video_sha256 for clip in previews.sources.values()}
         if len(previews.sources) > min(PREVIEW_LIMIT, self.config.max_frames // 4):
             raise RunStopped("Too many angles for the frame limit.")
         _take(previews, _overview(previews, PREVIEW_FPS, PREVIEW_LIMIT, "preview"))
@@ -385,7 +404,7 @@ class AdaptiveSession(NativeSession):
                          MomentPlan, ASTRA_MODEL, FINDER_EFFORT, lambda p: check_plan(p, previews))
         self.hypotheses = plan.hypotheses
         (self.config.output_dir / "capture_plan.json").write_text(plan.model_dump_json(indent=2) + "\n")
-        library = VideoLibrary(self.config)
+        library = VideoLibrary(self.config, reuse=previews)
         reads, self.moments = plan_reads(plan, previews, library)
         (self.config.output_dir / "moments.json").write_text(json.dumps(self.moments, indent=2) + "\n")
         _take(library, reads)
@@ -398,6 +417,14 @@ class AdaptiveSession(NativeSession):
         assert_safe_prompt("native_judge" if stage == "native_judge" else "native_video", system,
                            user + "\n".join(i.label for i in images), names)
         request = ModelRequest(stage, system, user, images, schema, library.manifest)
+        if stage == "native_judge":
+            try:
+                fingerprint = request_fingerprint(request, effort, model)
+            except OSError as exc:
+                raise InjuryAnalysisError("Cannot verify judge image contents.") from exc
+            if self.judge_fingerprint and self.judge_fingerprint != fingerprint:
+                raise InjuryAnalysisError("Saved judge request changed. Check frame contents and prompt version.")
+            self.judge_fingerprint = fingerprint
         (self.config.output_dir / f"{stage}_prompt.txt").write_text(render_prompt_log(request))
         payload = dict(_astra_input(request, effort), model=model)
         for attempt in (1, 2):
@@ -420,9 +447,26 @@ class AdaptiveSession(NativeSession):
     def _send(self, payload: dict, stage: str, attempt: int, images: int, library: VideoLibrary) -> str:
         if self.config.mock:
             return json.dumps(_fixture(stage, library))
+        if stage == "native_judge":
+            attempt += self.judge_offset
+        for retry in range(2):
+            try:
+                return self._send_once(payload, stage, attempt, images, retry)
+            except RateLimitError as exc:
+                if retry or exc.code == "insufficient_quota":
+                    raise RunStopped(f"{stage} request rate limited (HTTP 429).") from None
+                delay = exc.response.headers.get("retry-after", "")
+                seconds = float(delay) if delay.isdigit() and len(delay) <= 3 else 10
+                if seconds > 60:
+                    raise RunStopped(f"{stage} rate limited (HTTP 429). Retry later.") from None
+                logging.warning("%s rate limited. Retrying once in %s seconds.", stage, max(1, seconds))
+                time.sleep(max(1, seconds))
+        raise AssertionError("unreachable")
+
+    def _send_once(self, payload: dict, stage: str, attempt: int, images: int, retry: int) -> str:
         directory, model = self.config.output_dir, payload["model"]
         limit = FINDER_OUTPUT_LIMIT if stage == "find_moments" else OUTPUT_LIMIT
-        row = dict(stage=stage, turn=attempt, provider="openai", model=model, effort=payload["reasoning"]["effort"],
+        row = dict(stage=stage, turn=attempt, rate_limit_retry=retry, provider="openai", model=model, effort=payload["reasoning"]["effort"],
                    images=images, generation_started=False, estimated_cost_usd=0)
         started = time.monotonic()
         try:
@@ -443,6 +487,7 @@ class AdaptiveSession(NativeSession):
             # Keep what was paid for before checking anything about it.
             (directory / "responses").mkdir(exist_ok=True)
             (directory / "responses" / f"{stage}-{attempt}.json").write_text(json.dumps(response, indent=2) + "\n")
+            row["response_model"] = response.get("model", model)
             usage = response.get("usage") or {}
             inputs, outputs = usage.get("input_tokens"), usage.get("output_tokens")
             if not all(type(n) is int and n >= 0 for n in (inputs, outputs)):
@@ -454,7 +499,12 @@ class AdaptiveSession(NativeSession):
             if response.get("status") != "completed" or not response.get("output"):
                 raise RunStopped(f"The {stage} answer was cut off or empty.")
             return _output_text(response["output"])
+        except RateLimitError:
+            # An explicit rejection is safe to retry. Timeouts and missing usage are ambiguous.
+            row.update(http_status=429, generation_started=False, estimated_cost_usd=0)
+            raise
         except OpenAIError as exc:
+            row.update(http_status=getattr(exc, "status_code", None), error=type(exc).__name__)
             raise RunStopped(f"{stage} request failed ({type(exc).__name__}, "
                              f"status {getattr(exc, 'status_code', None)}).") from None
         finally:
