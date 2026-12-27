@@ -87,6 +87,7 @@ class VideoLibrary:
     def __init__(self, config: RunConfig):
         self.directory = config.output_dir
         self.limit = config.max_frames
+        self.full_size_crops = config.full_size_crops
         self.probed = {}
         self.sources = {}
         self.history_bytes = 0
@@ -159,6 +160,8 @@ class VideoLibrary:
         if crop.x + crop.width > clip.width or crop.y + crop.height > clip.height:
             raise UnavailableRead("Crop outside display. Request a smaller rectangle.")
         size = options.size or crop
+        if self.full_size_crops and options.crop and (size.width < crop.width or size.height < crop.height):
+            size = crop  # Opt-in. Never deliver a crop below source resolution.
         if max(size.width, size.height) > 4096 or size.width * size.height > 4096 * 2160:
             raise UnavailableRead("Request a smaller output resolution.")
         probed = self.probed[video_id]

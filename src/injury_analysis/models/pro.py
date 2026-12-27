@@ -14,6 +14,7 @@ from injury_analysis.constants import (
     ASTRA_STAGES,
     DEFAULT_MUSE_MODEL,
     MUSE_BASE_URL,
+    SOL_MODEL,
     STAGE_BLIND,
     STAGE_CANDIDATE,
     STAGE_EVIDENCE,
@@ -37,6 +38,9 @@ OUTPUT_LIMIT = {STAGE_EVIDENCE: 16000, STAGE_INVESTIGATE: 10000, STAGE_FINAL: 24
 def _cost(model: str, inputs: int, outputs: int) -> float:
     if model == DEFAULT_MUSE_MODEL:
         return (inputs * 1.25 + outputs * 4.25) / 1_000_000
+    if model == SOL_MODEL:
+        long = inputs > 272_000
+        return (inputs * (5 if long else 2.5) + outputs * (15 if long else 10)) / 1_000_000
     # Budget every short-context input at the higher 30-minute cache-write rate.
     if inputs > 272_000:
         return (inputs * 20 + outputs * 60) / 1_000_000

@@ -1,0 +1,73 @@
+{
+  "case": "Mahomes",
+  "reference": "Right high ankle sprain",
+  "reference_url": "https://abcnews.com/Sports/source-chiefs-qb-patrick-mahomes-high-ankle-sprain/story?id=96596664",
+  "score": "exact",
+  "paired_baseline": null,
+  "model": "gpt-6.3-astra",
+  "subjects": [
+    "Quarterback wearing a red jersey with white number 15, white pants and a red helmet"
+  ],
+  "stages": {
+    "astra_preparation": {
+      "effort": "medium",
+      "calls": 4,
+      "estimated_usd": 0.26756,
+      "images_per_final_call": 40
+    },
+    "native_investigator": {
+      "effort": "high",
+      "calls": 6,
+      "estimated_usd": 1.39634,
+      "images_per_final_call": 180
+    },
+    "native_judge": {
+      "effort": "xhigh",
+      "calls": 1,
+      "estimated_usd": 0.73426,
+      "images_per_final_call": 180
+    }
+  },
+  "clips": [
+    {
+      "label": "broadcast",
+      "source_sha256": "ab4b0e4f32bb2744716e7285e931040d5bd8a34000472b4fb056e23fa8b5cd73",
+      "prepared_sha256": "78356edca5ceb3af9d81d92c0f3406eb35cfafd5c124c86497daee489573eb0e",
+      "frame_count": 2124,
+      "event_s": 6.75,
+      "last_reaction_s": 35.333333,
+      "obstructed": true
+    },
+    {
+      "label": "later-return",
+      "source_sha256": "b1fb7c3bac4807312e37e871599bf217b4afd850778d4924998761b51b2ae650",
+      "prepared_sha256": "0e1b42e046bcba47969dedc04fb1a2015a0ee33b5e91830c7cb9b06bb04a2611",
+      "frame_count": 248,
+      "event_s": null,
+      "last_reaction_s": 8.239411,
+      "obstructed": true
+    }
+  ],
+  "ranking": [
+    {
+      "name": "Possible right high ankle sprain (syndesmosis)",
+      "confidence": "moderate"
+    },
+    {
+      "name": "Possible right ankle soft-tissue contusion",
+      "confidence": "low"
+    },
+    {
+      "name": "Possible right knee contusion",
+      "confidence": "low"
+    }
+  ],
+  "support": "suggestive",
+  "structure": "Right distal tibiofibular syndesmotic ligaments",
+  "structure_confidence": "low",
+  "wall_s": 203.287,
+  "estimated_usd": 2.39816,
+  "report_sha256": "8d420816cb37ecacb28c3627b4d66b63d2937b1e46b11085a8ad07a98c6f9565",
+  "distinct_source_frames": 180,
+  "distinct_cited_ids": 112
+}

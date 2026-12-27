@@ -113,9 +113,9 @@ def _anchors(library: VideoLibrary, scout: Scout) -> dict[str, float]:
 class MuseEnabledSession(NativeSession):
     """Share one spend ledger across Muse requests and the subsequent Astra calls."""
 
-    def __init__(self, config: RunConfig, effort: str):
-        super().__init__(config, effort)
-        if not config.mock:
+    def __init__(self, config: RunConfig, effort: str, *, judge_effort: str | None = None, use_muse: bool = True):
+        super().__init__(config, effort, judge_effort=judge_effort)
+        if use_muse and not config.mock:
             key = os.getenv("MODEL_API_KEY") or os.getenv("MUSE_API_KEY")
             if not key:
                 raise RunStopped("Muse investigation requires MODEL_API_KEY or MUSE_API_KEY.")
@@ -161,11 +161,11 @@ class MuseEnabledSession(NativeSession):
 
 
 class MuseSession(MuseEnabledSession):
-    def __init__(self, config: RunConfig, effort: str):
+    def __init__(self, config: RunConfig, effort: str, *, judge_effort: str | None = None):
         count = len(config.clips)
         if count > OVERVIEW or config.max_frames < 2 * count:
             raise RunStopped("Muse needs two frames per angle and supports up to 24 angles.")
-        super().__init__(config, effort)
+        super().__init__(config, effort, judge_effort=judge_effort)
 
     def _investigate(self, library: VideoLibrary) -> NativeEvidence:
         count = len(library.sources)
@@ -219,7 +219,7 @@ class MuseSession(MuseEnabledSession):
             (library.directory / name).write_text(render_prompt_log(request))
             if self.config.mock:
                 return _judged_report(_judge_fixture(evidence), evidence, library)
-            payload = _astra_input(request, self.effort)
+            payload = _astra_input(request, self.judge_effort)
             while True:
                 turn += 1
                 output = self._generate(payload, turn, library, request.stage)

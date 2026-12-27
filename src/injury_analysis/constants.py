@@ -11,6 +11,7 @@ MUSE_BASE_URL = "https://api.meta.ai/v1"
 TIMESTAMP_AUTHORITY = "video_presentation_timestamp"
 
 ASTRA_MODEL = "gpt-6.3-astra"
+SOL_MODEL = "gpt-6.2-sol"
 STAGE_EVIDENCE = "evidence_judge"
 STAGE_INVESTIGATE = "investigation"
 STAGE_FINAL = "final_verdict"

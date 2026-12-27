@@ -1,0 +1,496 @@
+import json
+
+import httpx2
+import pytest
+from openai import OpenAI
+
+from injury_analysis.cli import main
+from injury_analysis.config import ClipSpec, RunConfig
+from injury_analysis.models import native_sol as sol
+from injury_analysis.models.pro import _cost
+from injury_analysis.models.region_table import CONTACT_TABLE, ROWS, ContactReview, check_review
+from injury_analysis.video.native import VideoLibrary
+from injury_analysis.video.synthetic import write_synthetic_video
+
+BODY, FOCUS = dict(left=20, top=10, right=80, bottom=95), dict(left=30, top=55, right=70, bottom=95)
+
+
+@pytest.fixture(scope="module")
+def video(tmp_path_factory):
+    path = tmp_path_factory.mktemp("sol") / "clip-source.mp4"
+    write_synthetic_video(path, duration_s=3.0, fps="30", size="640x480")
+    return path
+
+
+def _moment(start="f003", end="f006", kind="contact", **changes):
+    return dict(dict(kind=kind, hypothesis_ids=[1], start_frame_id=start, end_frame_id=end, body=BODY,
+                     peak_frame_id=start if kind == "contact" else None,
+                     focus=FOCUS if kind == "contact" else None, seen="Another player arrives."),
+                **changes)
+
+
+def _guess(region="ankle_foot", side="left", share=60, **changes):
+    return dict(dict(region=region, side=side, share=share, support="Held under weight.", against="Brief.",
+                     frame_ids=["f002"]), **changes)
+
+
+def _mechanism(**changes):
+    return dict(dict(before=dict(visibility="visible", observation="The stride shortens.", frame_ids=["f001"]),
+                     during=dict(visibility="partial", observation="The foot turns.", frame_ids=["f002"]),
+                     after=dict(visibility="not_shown", observation="The view cuts away.", frame_ids=[]),
+                     observed_movement="He is tackled from the side.", interpretation="Possible twist.",
+                     rationale="Shoe stays down as the body turns.", frame_ids=["f002"]), **changes)
+
+
+def _injury(name="Lateral ankle sprain", region="ankle_foot", **changes):
+    return dict(dict(region=region, side="left", injury_type=name, support="The ankle turns inward.",
+                     possible_onset="during", reaction_evidence="Later movement is missing.",
+                     against="The shoe is obscured.", frame_ids=["f002"]), **changes)
+
+
+def _comparison(**changes):
+    return dict(dict(ranking=[_injury()], preference="tentative",
+                     rationale="The turn suggests this, but its direction is unclear."), **changes)
+
+
+def _table(**changes):
+    rows = [dict(region=r, side=s, visibility="yes", contact="none seen", loaded="no", load_type="free", alignment="usual",
+                 afterward="not shown", equipment="none seen", frame_ids=["f001"]) for r, s in ROWS]
+    return dict(dict(rows=rows, ranking=[_guess()], unresolved_share=40, rationale="FIRST-REVIEW-REASON",
+                     mechanism=_mechanism(), injuries=_comparison(), limitations=["One angle."]), **changes)
+
+
+def _verdict(**changes):
+    return dict(dict(table_corrections=[dict(region="knee", side="left", correction="It bends under load.", frame_ids=["f002"])],
+                     mechanism=_mechanism(), injuries=_comparison(), ranking=[_guess()], unresolved_share=40,
+                     rationale="The foot stays down.", most_useful_missing_view="A closer front view."), **changes)
+
+
+def _capture_plan(*moments):
+    return dict(hypotheses=[dict(possibility="Preliminary hypothesis.", missing_evidence="Missing detail.")],
+                moments=list(moments))
+
+
+def _install(monkeypatch, *, plan=None, table=None, verdict=None):
+    monkeypatch.setenv("OPENAI_API_KEY", "offline-test-only")
+    answers = {"find_moments": plan or [_capture_plan(_moment())], "region_review": table or [_table()],
+               "native_judge": verdict or [_verdict()]}
+    sent = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        if request.url.path.endswith("/input_tokens"):
+            return httpx2.Response(200, json={"object": "response.input_tokens", "input_tokens": 20000})
+        sent.append(body)
+        name = body["text"]["format"]["name"]
+        turn = sum(b["text"]["format"]["name"] == name for b in sent) - 1
+        answer = answers[name][min(turn, len(answers[name]) - 1)]
+        return httpx2.Response(200, json={
+            "status": "completed", "usage": {"input_tokens": 20000, "output_tokens": 1000},
+            "output": [{"type": "message", "content": [{"type": "output_text", "text": json.dumps(answer)}]}]})
+
+    monkeypatch.setattr("injury_analysis.models.native.OpenAI", lambda **kwargs: OpenAI(
+        **kwargs, http_client=httpx2.Client(transport=httpx2.MockTransport(handler))))
+    return sent
+
+
+def _run(video, output, *extra):
+    return main(["native-video", "--sol-finder", "--video", str(video), "--subject", "Player 7", "--output", str(output), *extra])
+
+
+def _content(body, kind):
+    return [p for p in body["input"][0]["content"] if p["type"] == kind]
+
+
+def test_three_calls_use_the_chosen_models_and_efforts(tmp_path, video, monkeypatch, capsys):
+    sent = _install(monkeypatch)
+    out = tmp_path / "run"
+    assert _run(video, out) == 0
+    assert [(b["model"], b["reasoning"]["effort"]) for b in sent] == [
+        ("gpt-6.3-astra", "medium"), ("gpt-6.3-astra", "high"), ("gpt-6.3-astra", "medium")]
+    assert [b["max_output_tokens"] for b in sent] == [4000, 16000, 16000]
+    assert not any(b.get("tools") for b in sent)
+    assert sent[1]["instructions"] == CONTACT_TABLE
+    rows = [json.loads(line) for line in (out / "usage.jsonl").read_text().splitlines()]
+    assert [r["estimated_cost_usd"] for r in rows] == pytest.approx([0.24, 0.24, 0.24])
+    config = json.loads((out / "run_config.json").read_text())
+    assert config["architecture"] == "adaptive_finder" and config["status"] == "completed"
+    assert (config["finder_model"], config["effort"], config["judge_effort"]) == ("gpt-6.3-astra", "high", "medium")
+    text = capsys.readouterr().out
+    assert "#1 injury guess" in text and "Lateral ankle sprain (left ankle or foot)" in text
+    assert "The first review agrees on location" in text and "tentative" in text
+    details = (out / "details.md").read_text()
+    assert details.count("\n| left ") == 7 and "It bends under load" in details and "not calibrated" in text
+    assert _run(video, tmp_path / "other", "--effort", "medium", "--judge-effort", "high") == 0
+    assert [b["reasoning"]["effort"] for b in sent[3:]] == ["medium", "medium", "high"]
+
+
+def test_judge_sees_the_same_frames_and_table_but_not_the_first_ranking(tmp_path, video, monkeypatch):
+    sent = _install(monkeypatch)
+    assert _run(video, tmp_path / "run") == 0
+    preview, review, judge = sent
+    assert _content(review, "input_image") == _content(judge, "input_image") != _content(preview, "input_image")
+    prompt = _content(judge, "input_text")[-1]["text"]
+    assert '"rows"' in prompt and "One angle." in prompt
+    assert "FIRST-REVIEW-REASON" not in prompt and '"ranking"' not in prompt and '"share"' not in prompt
+    assert "Possible twist" not in prompt and "Lateral ankle sprain" not in prompt
+    assert "The stride shortens." not in prompt and "Later movement is missing." not in prompt
+    assert "last ordinary movement" in preview["instructions"]
+    for body in (review, judge):
+        assert sol.CONTACT_ASSESSMENT in body["instructions"]
+        assert "possible_tissue" not in json.dumps(body["text"])
+        assert "ONE best guess" in body["instructions"]
+        schema = body["text"]["format"]["schema"]["$defs"]
+        assert {"before", "during", "after"} <= set(schema["Mechanism"]["required"])
+        assert {"possible_onset", "reaction_evidence"} <= set(schema["InjuryHypothesis"]["required"])
+    for hidden in ("Another player arrives", "Preliminary hypothesis.", "Missing detail."):
+        assert not any(hidden in json.dumps(b) for b in (review, judge))
+    assert not any("clip-source" in json.dumps(b["input"][0]["content"][-1]) for b in sent)
+
+
+def test_disagreement_is_shown(tmp_path, video, monkeypatch, capsys):
+    _install(monkeypatch, verdict=[_verdict(ranking=[_guess("knee", share=70)], unresolved_share=30,
+                                           injuries=_comparison(ranking=[_injury("MCL sprain", "knee")]))])
+    assert _run(video, tmp_path / "run") == 0
+    text = capsys.readouterr().out
+    assert "MCL sprain (left knee)" in text
+    assert "two reviews disagree" in text and "put left ankle or foot (60%) first" in text
+    assert json.loads((tmp_path / "run" / "region_report.json").read_text())["same_first_choice"] is False
+
+
+def test_same_region_different_best_guesses(tmp_path, video, monkeypatch):
+    judge = _verdict(injuries=_comparison(ranking=[_injury("Ankle contusion"), _injury()],
+                                          rationale="Direct contact is clearer than the twist."))
+    sent = _install(monkeypatch, verdict=[judge])
+    out = tmp_path / "two-guesses"
+    assert _run(video, out, "--judge-policy", "always") == 0 and len(sent) == 3
+    summary = (out / "report.md").read_text()
+    assert summary.startswith("# #1 injury guess · Ankle contusion (left ankle or foot) · tentative")
+    assert "agrees on location" in summary and "Lateral ankle sprain" in summary
+    assert "Direct contact is clearer" in summary and "Possible twist." in summary
+    details = (out / "details.md").read_text()
+    assert "| Reviewer | left ankle or foot (60%) | Possible twist. | Lateral ankle sprain" in details
+    assert "| Judge | left ankle or foot (60%) | Possible twist. | Ankle contusion" in details
+    assert "2. **Lateral ankle sprain" in details and "The shoe is obscured." in details
+    assert "The ankle turns inward." in details and "(frames/f002.jpg)" in details
+
+
+def test_timing_and_reaction_are_independent_for_each_assessment(tmp_path, video, monkeypatch):
+    after = dict(visibility="visible", observation="He takes two steps.", frame_ids=["f003"])
+    guess = _injury(possible_onset="before", reaction_evidence="Normal steps weaken this guess.",
+                    frame_ids=["f001", "f003"])
+    judge = _verdict(mechanism=_mechanism(after=after), injuries=_comparison(ranking=[guess]))
+    sent = _install(monkeypatch, verdict=[judge])
+    out = tmp_path / "phases"
+    assert _run(video, out, "--judge-policy", "always") == 0 and len(sent) == 3
+    summary = (out / "report.md").read_text()
+    assert "Before the main event" in summary and "Normal steps weaken this guess." in summary
+    details = (out / "details.md").read_text()
+    assert "| Before | visible | The stride shortens." in details
+    assert "| During | partial | The foot turns." in details
+    assert "| After | not shown | The view cuts away. | none |" in details
+    assert "| After | visible | He takes two steps." in details and "(frames/f003.jpg)" in details
+    assert "During the main event" in details and "Later movement is missing." in details
+    report = json.loads((out / "region_report.json").read_text())
+    assert report["first_review"]["mechanism"]["after"]["visibility"] == "not_shown"
+    assert report["verdict"]["mechanism"]["after"] == after
+
+
+@pytest.mark.parametrize("stage", ["region_review", "native_judge"])
+def test_phase_citations_checked_in_both_answers(tmp_path, video, monkeypatch, stage):
+    bad = _mechanism()
+    bad["before"]["frame_ids"] = ["unknown"]
+    bad["during"]["frame_ids"] = []
+    bad["after"]["frame_ids"] = ["f002"]
+    if stage == "region_review":
+        sent = _install(monkeypatch, table=[_table(mechanism=bad), _table()])
+    else:
+        sent = _install(monkeypatch, verdict=[_verdict(mechanism=bad), _verdict()])
+    assert _run(video, tmp_path / "fixed") == 0
+    correction, = [b for b in sent if len(b["input"]) > 1]
+    assert correction["text"]["format"]["name"] == stage
+    message = correction["input"][-1]["content"]
+    for phase in ("before", "during", "after"):
+        assert f"Mechanism {phase}" in message
+
+
+@pytest.mark.parametrize("stage", ["region_review", "native_judge"])
+def test_no_silent_omission_of_best_guess(tmp_path, video, monkeypatch, stage):
+    empty = _comparison(ranking=[], preference="no_location")
+    if stage == "region_review":
+        sent = _install(monkeypatch, table=[_table(injuries=empty), _table()])
+    else:
+        sent = _install(monkeypatch, verdict=[_verdict(injuries=empty), _verdict()])
+    assert _run(video, tmp_path / "fixed") == 0
+    corrections = [b for b in sent if len(b["input"]) > 1]
+    assert len(corrections) == 1 and "#1 specific injury" in corrections[0]["input"][-1]["content"]
+
+
+def test_injuries_and_mechanism_must_match_supplied_evidence(libraries):
+    previews, _ = libraries
+    for bad in (
+        _table(mechanism=_mechanism(frame_ids=["unknown"])),
+        _table(injuries=_comparison(ranking=[_injury(frame_ids=["unknown"])])),
+        _table(injuries=_comparison(ranking=[_injury(side="right")])),
+        _table(injuries=_comparison(ranking=[_injury("Possible left ankle injury")])),
+        _table(injuries=_comparison(ranking=[_injury("Cannot tell")])),
+        _table(injuries=_comparison(ranking=[_injury(), _injury()])),
+        _table(injuries=_comparison(preference="no_location")),
+        _table(ranking=[], unresolved_share=100),
+    ):
+        assert check_review(ContactReview.model_validate(bad), previews.manifest)[0]
+    # Even unresolved movement permits a tentative first choice.
+    answer = _table(mechanism=_mechanism(interpretation=None))
+    assert not check_review(ContactReview.model_validate(answer), previews.manifest)[0]
+
+
+def test_no_location_is_the_only_exception_to_best_guess(tmp_path, video, monkeypatch):
+    unknown = dict(ranking=[], unresolved_share=100,
+                   injuries=_comparison(ranking=[], preference="no_location", rationale="No player visible."))
+    sent = _install(monkeypatch, table=[_table(**unknown)], verdict=[_verdict(**unknown)])
+    out = tmp_path / "unknown"
+    assert _run(video, out) == 0 and len(sent) == 3
+    assert "No player visible." in (out / "report.md").read_text()
+    assert "Neither review ranked a location." in (out / "report.md").read_text()
+
+
+def test_one_correction_then_stop(tmp_path, video, monkeypatch):
+    bad = _table(unresolved_share=5)
+    sent = _install(monkeypatch, table=[bad, _table()])
+    assert _run(video, tmp_path / "fixed") == 0 and len(sent) == 4
+    assert "add up to 100" in sent[2]["input"][-1]["content"]
+    sent = _install(monkeypatch, table=[bad])
+    assert _run(video, tmp_path / "stopped") == 2 and len(sent) == 3
+    assert len(list((tmp_path / "stopped" / "responses").iterdir())) == 3
+    assert json.loads((tmp_path / "stopped" / "run_config.json").read_text())["status"] == "stopped"
+
+
+def test_medical_wording_warns_without_another_paid_call(tmp_path, video, monkeypatch):
+    sent = _install(monkeypatch, verdict=[_verdict(rationale="This looks like a strain.")])
+    assert _run(video, tmp_path / "run") == 0 and len(sent) == 3
+    assert "Wording to check" in (tmp_path / "run" / "details.md").read_text()
+
+
+def test_budget_holds_back_the_later_calls(tmp_path, video, monkeypatch):
+    sent = _install(monkeypatch)
+    assert _run(video, tmp_path / "none", "--judge-policy", "always", "--max-cost-usd", "1") == 2 and sent == []
+    # Enough to find the moments, not enough to finish.
+    assert _run(video, tmp_path / "some", "--judge-policy", "always", "--max-cost-usd", "1.65") == 2 and len(sent) == 1
+
+
+@pytest.fixture
+def libraries(tmp_path, video):
+    def make(name, limit, clips=("one",)):
+        folder = tmp_path / name
+        folder.mkdir()
+        return VideoLibrary(RunConfig(video_path=video, output_dir=folder, max_frames=limit,
+                                      clips=[ClipSpec(video_path=video, label=c) for c in clips]))
+
+    previews = make("previews", 240, ("one", "two"))
+    sol._take(previews, sol._overview(previews, sol.PREVIEW_FPS, 240, "preview"))
+    return previews, make
+
+
+def _plan(*moments):
+    return sol.MomentPlan.model_validate(_capture_plan(*moments))
+
+
+def test_competing_hypotheses_get_separate_bursts(tmp_path, video, monkeypatch):
+    plan = _capture_plan(_moment(kind="lead_up", peak_frame_id="f003", focus=FOCUS),
+                         _moment("f007", "f010", peak_frame_id="f008", hypothesis_ids=[2]),
+                         _moment("f010", "f012", "reaction", peak_frame_id="f011", hypothesis_ids=[1, 2]))
+    plan["hypotheses"].append(dict(possibility="Second explanation.", missing_evidence="Check landing."))
+    sent = _install(monkeypatch, plan=[plan])
+    output = tmp_path / "adaptive"
+    assert main(["native-video", "--adaptive-finder", "--judge-policy", "always", "--max-cost-usd", "2",
+                 "--video", str(video), "--subject", "Player 7", "--output", str(output)]) == 0
+    assert len(sent) == 3
+    assert json.loads((output / "capture_plan.json").read_text()) == plan
+    moments = json.loads((output / "moments.json").read_text())
+    assert [m["hypothesis_ids"] for m in moments] == [[1], [2], [1, 2]]
+    assert len({tuple(m["windows"]["focus"]) for m in moments}) == 3
+    assert "Second explanation." in (output / "details.md").read_text()
+    assert all("Second explanation." not in json.dumps(b) for b in sent[1:])
+
+
+def test_plan_rejects_unlinked_and_unknown_hypotheses(libraries):
+    previews, _ = libraries
+    plan = _plan(_moment(hypothesis_ids=[2]), _moment("f015", "f018", hypothesis_ids=[2]))
+    errors = sol.check_plan(plan, previews)
+    assert any("hypothesis IDs" in e for e in errors)
+    assert any("Request evidence" in e for e in errors)
+
+
+def test_every_angle_needs_valid_moments(libraries):
+    previews, _ = libraries
+    good = [_moment(), _moment("f015", "f018")]
+    assert sol.check_plan(_plan(*good), previews) == []
+    for moments, message in (
+        ([good[0]], "the two angle"), ([good[0]] * 4 + [good[1]], "the one angle"),
+        ([_moment("f006", "f003"), good[1]], "later or equal end"), ([_moment("f003", "f015"), good[1]], "from one angle"),
+        ([_moment("f003", "f999"), good[1]], "later or equal end"),
+        ([_moment(focus=dict(FOCUS, right=101)), good[1]], "invalid focus box"),
+        ([_moment(body=dict(BODY, left=80)), good[1]], "invalid body box"),
+    ):
+        assert any(message in e for e in sol.check_plan(_plan(*moments), previews)), message
+
+
+def test_capture_keeps_an_overview_and_small_focus_at_source_size(libraries):
+    previews, make = libraries
+    library = make("evidence", 180, ("one", "two"))
+    reads, moments = sol.plan_reads(_plan(_moment(), _moment("f015", "f018", "exit")), previews, library)
+    sol._take(library, reads)
+    frames = library.manifest.frames
+    assert {f.clip_id for f in frames if f.frame_id not in library.crops} == {"one", "two"}
+    # 640x480 source. Boxes grow by 4 points on each side and the focus crop is not resized.
+    focus = moments[0]["crops"]["focus"]
+    assert focus == dict(x=166, y=244, width=307, height=231)
+    assert sum((f.width, f.height) == (307, 231) for f in frames) >= 20
+    assert moments[0]["start_s"] < 0.5 < moments[0]["end_s"]
+
+
+def test_tight_limits_thin_contact_focus_last(libraries):
+    previews, make = libraries
+    library = make("evidence", 70, ("one", "two"))
+    plan = _plan(_moment(), _moment("f007", "f012", "reaction"), _moment("f013", "f024", "exit"))
+    reads, _ = sol.plan_reads(plan, previews, library)
+    sol._take(library, reads)
+    assert len(library.manifest.frames) <= 70
+    counts = {r["name"]: sol._count(r) for r in reads}
+    assert counts["contact-1-focus"] > 20
+    assert all(n >= 3 for name, n in counts.items() if not name.startswith("overview"))
+
+
+def test_sol_prices():
+    assert _cost("gpt-6.2-sol", 100_000, 10_000) == pytest.approx(0.35)
+    assert _cost("gpt-6.2-sol", 300_000, 10_000) == pytest.approx(1.65)
+
+
+def test_mock_needs_no_key_and_architectures_do_not_mix(tmp_path, video, monkeypatch, capsys):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr("injury_analysis.models.native.OpenAI", lambda **_: pytest.fail("client created"))
+    assert _run(video, tmp_path / "mock", "--mock") == 0
+    text = capsys.readouterr().out
+    assert "Offline fixture" in text and "No supported injury area" in text
+    with pytest.raises(SystemExit):
+        _run(video, tmp_path / "mixed", "--a-plus", "--mock")
+
+
+def _clear_review():
+    review = _table()
+    lead = next(r for r in review["rows"] if (r["region"], r["side"]) == ("ankle_foot", "left"))
+    lead.update(load_type="entrapment", loaded="yes", contact="Shoe held down.", frame_ids=["f002"])
+    return review
+
+
+@pytest.mark.parametrize(("policy", "uncertain", "judged"), [
+    ("auto", False, False), ("auto", True, True), ("always", False, True), ("never", True, False),
+])
+def test_judge_routing_and_reports(tmp_path, video, monkeypatch, policy, uncertain, judged):
+    sent = _install(monkeypatch, table=[_table() if uncertain else _clear_review()])
+    out = tmp_path / "run"
+    args = [] if policy == "auto" else ["--judge-policy", policy]
+    assert _run(video, out, *args) == 0
+    assert len(sent) == 2 + int(judged)
+    report = json.loads((out / "region_report.json").read_text())
+    decision = json.loads((out / "judge_decision.json").read_text())
+    settings = json.loads((out / "run_config.json").read_text())
+    assert report["judge_policy"] == decision["policy"] == settings["judge_policy"] == policy
+    assert decision["requested"] is judged and bool(decision["reasons"]) == uncertain
+    assert report["final_source"] == settings["final_source"] == ("judge" if judged else "review")
+    assert (report["verdict"] is not None) == judged
+    assert report["same_first_choice"] is (True if judged else None)
+    assert settings["known_estimated_cost_usd"] == pytest.approx(0.72 if judged else 0.48)
+    assert (out / "native_judge_prompt.txt").exists() == judged
+    if not judged:
+        summary = (out / "report.md").read_text()
+        assert "No judge ran" in summary and "agrees" not in summary and "60%" in summary
+        details = (out / "details.md").read_text()
+        assert "Final ranking (first review)" in details and "Judge's corrections" not in details
+
+
+def test_auto_judge_thresholds():
+    a = ContactReview.model_validate(_clear_review())
+    assert not sol.judge_reasons(a)
+    a.ranking[0].share, a.unresolved_share = 50, 50
+    assert sol.judge_reasons(a) == ["At least 50% unresolved"]
+    a.ranking[0].share, a.unresolved_share = 32, 41
+    a.ranking.append(sol.LocationGuess.model_validate(_guess("knee", share=27)))
+    assert sol.judge_reasons(a) == ["Top two regions within five points"]
+    a.ranking[1].share, a.unresolved_share = 26, 42
+    assert not sol.judge_reasons(a)
+    a.ranking[0].frame_ids = ["f003"]
+    assert sol.judge_reasons(a)
+    assert sol.judge_reasons(ContactReview.model_validate(_table(ranking=[], unresolved_share=100)))
+
+
+def test_automatic_budget_charges_only_required_stages(tmp_path, video, monkeypatch):
+    sent = _install(monkeypatch, table=[_clear_review()])
+    assert _run(video, tmp_path / "clear", "--max-cost-usd", "1.15") == 0
+    assert len(sent) == 2
+    sent = _install(monkeypatch)
+    assert _run(video, tmp_path / "uncertain", "--max-cost-usd", "1.15") == 2
+    assert len(sent) == 2
+    assert json.loads((tmp_path / "uncertain" / "judge_decision.json").read_text())["requested"]
+    assert not (tmp_path / "uncertain" / "report.md").exists()
+
+
+def test_load_classification_and_hidden_rows(libraries):
+    previews, _ = libraries
+    review = ContactReview.model_validate(_clear_review())
+    row = review.rows[0]
+    for kind, flag in [("normal_support", "no"), ("external_contact", "cannot_tell"),
+                       ("compression", "yes"), ("forced_movement", "yes"), ("entrapment", "yes"),
+                       ("free", "no"), ("cannot_tell", "cannot_tell")]:
+        row.load_type, row.loaded = kind, flag
+        assert not check_review(review, previews.manifest)[0]
+    row.load_type, row.loaded = "normal_support", "yes"
+    assert any("normal_support" in e for e in check_review(review, previews.manifest)[0])
+    row.visibility = "no"
+    assert any("hidden" in e for e in check_review(review, previews.manifest)[0])
+
+
+def test_focus_requires_peak_in_same_window_and_angle(libraries):
+    previews, _ = libraries
+    for peak in ["f001", "f015", "f999", None]:
+        plan = _plan(_moment(peak_frame_id=peak), _moment("f015", "f018"))
+        assert any("peak frame" in e for e in sol.check_plan(plan, previews))
+    plan = _plan(_moment(kind="exit", focus=FOCUS), _moment("f015", "f018"))
+    assert any("without a peak" in e for e in sol.check_plan(plan, previews))
+
+
+def test_unlocalized_contact_uses_whole_player_once(libraries):
+    previews, make = libraries
+    plan = _plan(_moment("f001", "f012", peak_frame_id="f006", focus=None))
+    reads, moments = sol.plan_reads(plan, previews, make("fallback", 180))
+    before, burst, after = sorted([r for r in reads if r["crop"]], key=lambda r: r["start"])
+    assert before["crop"] == burst["crop"] == after["crop"]
+    assert before["end"] <= burst["start"] < burst["end"] <= after["start"]
+    assert burst["end"] - burst["start"] <= 1.0
+    assert moments[0]["frames_per_second"] == {"focus": 30, "before": 10, "after": 6}
+
+
+def test_adaptive_upper_body_and_resolution(tmp_path):
+    path = tmp_path / "wide.mp4"
+    write_synthetic_video(path, duration_s=2.0, fps="30", size="1600x900")
+
+    def library(name, full=False):
+        directory = tmp_path / name
+        directory.mkdir()
+        return VideoLibrary(RunConfig(video_path=path, output_dir=directory, max_frames=180,
+                                      clips=[ClipSpec(video_path=path, label="wide")], full_size_crops=full))
+
+    previews = library("previews")
+    sol._take(previews, sol._overview(previews, 4, 240, "preview"))
+    plan = _plan(_moment("f001", "f008", peak_frame_id="f005", focus=dict(left=20, top=5, right=80, bottom=35)))
+    for full in (False, True):
+        evidence = library(f"test-{full}", full)
+        reads, moments = sol.plan_reads(plan, previews, evidence)
+        focus = next(r for r in reads if r["name"].endswith("-focus"))
+        assert focus["crop"]["y"] + focus["crop"]["height"] < 450
+        assert focus["fps"] == 30 and sol._count(focus) == 30
+        assert moments[0]["windows"]["focus"] == [0.5, 1.5]
+        sol._take(evidence, reads)
+        widths = [f.width for f in evidence.manifest.frames if f.frame_id in evidence.crops]
+        assert max(widths) == (1088 if full else 640)
+        assert moments[0]["output_sizes"]["focus"]["width"] == max(widths)

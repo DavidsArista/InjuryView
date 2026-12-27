@@ -1,0 +1,75 @@
+{
+  "case": "Kraft",
+  "reference": "Left knee MCL",
+  "score": "first-ranked miss",
+  "reference_rank": 2,
+  "paired_baseline": {
+    "architecture": "independent_judge",
+    "estimated_usd": 2.38125,
+    "wall_s": 132.265,
+    "first": "Possible left knee medial collateral ligament sprain",
+    "confidence": "low",
+    "support": "inconclusive",
+    "structure": null,
+    "report_sha256": "a99056ed2399fce1ae6c612d4e94f5fb6d957b1ba907f417bef12dd0e663ad3b",
+    "match": true
+  },
+  "model": "gpt-6.3-astra",
+  "subjects": [
+    "Ball carrier in a dark jersey with gold numbers, gold pants, dark socks and brown cleats"
+  ],
+  "stages": {
+    "astra_preparation": {
+      "effort": "medium",
+      "calls": 4,
+      "estimated_usd": 0.28553,
+      "images_per_final_call": 37
+    },
+    "native_investigator": {
+      "effort": "high",
+      "calls": 7,
+      "estimated_usd": 2.25885,
+      "images_per_final_call": 179
+    },
+    "native_judge": {
+      "effort": "xhigh",
+      "calls": 2,
+      "estimated_usd": 1.88579,
+      "images_per_final_call": 179
+    }
+  },
+  "clips": [
+    {
+      "label": "broadcast",
+      "source_sha256": "462381a7e71a283b6b6e559f449c6ec78d4eab5f807f42c4e06dcfc7bc4b6420",
+      "prepared_sha256": "d0815927b191b9f289cd53b351bbb56ca4e0f3d8cb9934dc1b09019fccbca536",
+      "frame_count": 268,
+      "event_s": 0.0,
+      "last_reaction_s": 9.008333,
+      "obstructed": true
+    }
+  ],
+  "ranking": [
+    {
+      "name": "Possible left knee hyperextension injury (ACL or posterior capsule)",
+      "confidence": "low"
+    },
+    {
+      "name": "Possible left medial collateral ligament sprain",
+      "confidence": "low"
+    },
+    {
+      "name": "Possible left knee contusion",
+      "confidence": "low"
+    }
+  ],
+  "support": "suggestive",
+  "structure": "Left knee ligaments or posterior capsule",
+  "structure_confidence": "low",
+  "wall_s": 302.408,
+  "estimated_usd": 4.43017,
+  "report_sha256": "1c893be6eb8105467857052e5d7e0b0497d0de4c1637ffb18484719e6ab995d3",
+  "distinct_source_frames": 139,
+  "shared_source_frames": 97,
+  "distinct_cited_ids": 87
+}

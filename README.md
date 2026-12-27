@@ -29,7 +29,8 @@ The analyzer is not told a public injury outcome, and it is not given a preferre
 
 - Python 3.11+
 - `ffmpeg` and `ffprobe` on `PATH`
-- A provider API key for live analysis. Pro uses both Meta and OpenAI. Mock runs need no credentials.
+- For subscription A+, install the Codex CLI and sign in with ChatGPT. Other live modes
+  require provider API keys. Pro uses both Meta and OpenAI. Mock runs need no credentials.
 
 ```bash
 python3 -m venv .venv
@@ -67,7 +68,8 @@ include the supporting frames. A visible movement can be clear even when its cau
    and abstain. The tool history, investigator reasoning and earlier reports stay out of its input.
    Both stages use the same model and images, so they can share errors.
 
-Use `--effort` to set reasoning effort for both stages. For the original single-context workflow,
+Use `--effort` to set reasoning effort for both stages. Add `--judge-effort` to override
+the independent judge, including a correction if one is needed. For the original single-context workflow,
 use `--combined` (default effort medium). For a paired comparison, run the same clips and subjects
 in separate output directories with `--effort high` on both. Compare side and region, mechanism,
 structure, abstentions and high-confidence errors against independently documented outcomes when
@@ -119,10 +121,11 @@ python -m injury_analysis native-video \
   `run_config.json` for completion. The existing multi-stage `score` and `--judges-only`
   commands require the separate observer and candidate artifacts produced by `analyze`.
 
-### Architecture A+ · Muse preparation and two Astra reviews
+### Architecture A+ · Video preparation and two Astra reviews
 
-See the [three A+ High replay results](eval/a-plus-results.md). These runs have
-no paired Architecture A baseline on the same clips.
+See the [original A+ High results](eval/a-plus-results.md) and the
+[Astra preparation and Extra High judge reruns](eval/a-plus-astra.md) on the same
+three replays. Neither set has a paired Architecture A baseline.
 
 Use `--a-plus` to prepare the footage before running Architecture A with its existing
 investigator and independent judge prompts. A remains the default. Choose one of
@@ -133,14 +136,80 @@ python -m injury_analysis native-video --a-plus --mock \
   --video data/fixtures/synthetic.mp4 --output runs/a-plus-mock
 ```
 
-The mock uses a scripted midpoint and makes no API calls. For a paid run, omit
-`--mock`, supply a new output directory and set `OPENAI_API_KEY` plus `MUSE_API_KEY`
-or `MODEL_API_KEY`. Use neutral labels such as `play` and `later-walk` for separate
+The mock uses a scripted midpoint and makes no API calls.
+
+#### Run A+ with a ChatGPT subscription
+
+Use `--a-plus --subscription` for an interactive research workflow backed by the
+signed-in Codex CLI. Check `codex login status` for `Logged in using ChatGPT`.
+This runs online and consumes ChatGPT/Codex usage. Your plan's limits and any
+enabled overage billing still apply. InjuryView skips its project `.env`, passes
+no provider API keys, and stops on a missing ChatGPT login or CLI failure. There
+is no fallback to a provider API. Use a new or empty output directory.
+
+```bash
+./.venv/bin/python -m injury_analysis native-video --a-plus --subscription \
+  --video data/raw/play.mp4 --label play \
+  --video data/raw/later.mp4 --label later \
+  --subject "Quarterback wearing a black jersey with white number 14" \
+  --preparation-effort medium --effort high --judge-effort xhigh \
+  --output runs/subscription-01
+```
+
+The three stages run in separate ephemeral Codex sessions with the requested Astra
+model. Each receives labeled contact sheets and a task prompt in a temporary
+directory. Original video paths, audio and past reports stay out of the prompts.
+Visible faces, jerseys and graphics can identify people. Preparation uses up to
+40 full-frame previews to choose windows, masks and a focus point per clip.
+FFmpeg prepares and checks the silent clips. The remaining review uses up to
+`--max-frames` images (default 180), divided across angles and split between
+overview, detail and cropped views. The investigator and judge see the same
+four-frame sheets. The judge also receives validated observations and limitations.
+An invalid answer can trigger one correction per stage. The frames are chosen
+locally after preparation, so sampling differs from the API's adaptive video reads.
+
+Open `report.md` and `details.md` for the result and citations. Check
+`run_config.json` for completion and `usage.jsonl` for stage counts, latency and
+CLI token usage when available. Zero estimated API spend describes only direct
+provider charges. The CLI cannot use `--max-cost-usd` to cap subscription usage.
+Use `--mock` separately for offline fixtures.
+
+#### Run A+ with provider API keys
+
+For a paid API run, omit
+`--mock`, supply a new output directory and set `OPENAI_API_KEY`. The default Muse
+preparation also requires `MUSE_API_KEY` or `MODEL_API_KEY`.
+
+To use Astra for all three stages, set `--preparation-effort`. This example uses
+Medium for preparation, High for investigation and Extra High for the judge.
+
+```bash
+python -m injury_analysis native-video --a-plus \
+  --preparation-effort medium --effort high --judge-effort xhigh \
+  --video data/raw/play.mp4 --label play \
+  --video data/raw/walk.mp4 --label later-walk \
+  --subject "Player in white jersey number 5" \
+  --max-frames 180 --max-cost-usd 5 --output runs/a-plus-astra-01
+```
+
+Add `--structured-judge` to an `--a-plus` run to select the v2 system prompt.
+Omitting it keeps v1. V2 asks the judge to review movement, contact and subsequent
+function, compare up to three plausible hypotheses in pairs and challenge its
+first choice. A tie should be marked inconclusive even if the report lists
+one possibility first. The three-candidate limit is a prompt instruction.
+Both versions use the same response schema, validation and optional correction.
+There is no extra selector call. See `judge_prompt_version` in `run_config.json`
+and the instructions in `judge_prompt.txt`. A fresh full run samples frames
+again, so a controlled prompt comparison requires reusing the same saved evidence.
+
+Use neutral labels such as `play` and `later-walk` for separate
 clips. Describe the player with `--subject` and leave the outcome out of the input.
 
-1. Meta Muse receives up to 40 silent preview frames total, divided across clips.
-   It selects event and reaction frames and flags obstructions and diagnostic text.
-   These previews can contain the original captions. One selection correction is allowed.
+1. Preparation uses up to 40 silent preview frames total. Muse receives evenly
+   spaced previews divided across clips. Astra instead requests its own time ranges
+   and sampling rates through local video reads, with five turns including the plan.
+   Either model selects event and reaction frames and flags obstructions and diagnostic
+   text. The preparation provider can see the original captions.
 2. FFmpeg keeps 10 seconds before and 20 seconds after the event where available.
    It extends through two seconds after the last identified reaction when needed.
    With no visible event the whole clip stays. Each clip keeps a separate clock.
@@ -149,12 +218,101 @@ clips. Describe the player with `--subject` and leave the outcome out of the inp
    scoreboard graphics stay visible. Unsafe masks stop the run. Sampling can miss brief
    captions or movements. Inspect the prepared clips before treating a test as blind.
 3. Astra receives its own frame budget (`--max-frames`, default 180), subject and labels.
-   The preparation selections and quality warnings stay out of both Astra prompts.
+   The preparation selections and quality warnings stay out of the investigator and judge prompts.
    All three stages share the estimated `--max-cost-usd` limit. The default is $5.
 4. See `preparation/plan.json` for source hashes, offsets, selections and warnings,
    and `preparation/angle1.mp4` etc. for the prepared inputs. Add each clip's
    `source_start_s` to its prepared timestamps to locate frames in the original.
    The summary flags limited lead-in, missing reactions and short follow-up.
+
+### Architecture C · Adaptive capture and conditional judging
+
+Use `native-video --adaptive-finder` to opt in. The older `--sol-finder` spelling
+now selects the same Astra planner. A remains the default.
+The [Milton comparison](ARCHITECTURE_DECISIONS.md) used saved frames
+and the original replay prompt. It did not exercise this pipeline.
+
+| Stage | Model | Job |
+|---|---|---|
+| Plan | GPT-6.3 Astra Medium | Consider competing explanations on up to 4 previews/s and request close-ups to distinguish them |
+| Review | GPT-6.3 Astra High (`--effort`) | Fill 16 rows, reconstruct the mechanism, rank locations and compare specific injuries |
+| Judge | GPT-6.3 Astra Medium (`--judge-effort`) | Check the table on the same frames and independently assess mechanism, locations and injury types |
+
+The summary leads with one best injury guess, even for a close call. The model
+marks it `tentative` when the footage does not clearly separate the alternatives.
+Only an empty location ranking allows an empty injury ranking. Each hypothesis
+must cite frames and explain supporting and contrary or missing evidence. The
+location percentages do not measure confidence in a specific injury.
+
+The planner names up to three preliminary explanations, specifies what
+evidence is missing and requests one to three windows per angle. A window
+can serve several hypotheses. Lead-up and contact windows get targeted bursts.
+Brief reactions and exits can also get bursts. The reviewer and judge
+see the resulting images without the planner's preliminary conclusions. They
+each reconstruct what happened before, during and after the fall. If there
+is no fall, the main contact or movement change defines the event. Each
+assessment weighs an earlier problem that could have triggered the fall,
+an injury during the fall and ordinary movement. The judge sees the observation
+table and limitations. The reviewer's timeline and conclusions stay hidden.
+
+In `region_report.json`, each assessment's `mechanism` has `before`, `during`
+and `after` observations. Visible or partial phases cite their own frames.
+Missing phases use `not_shown` with an explanation and no citations.
+Each ranked injury includes `possible_onset` and `reaction_evidence`. The
+summary shows these for the leading guess. The detailed report links the
+phase observations to the frames and shows every candidate's timing.
+
+Each angle keeps a light overview. Contact gets up to 10 whole-player frames/s and
+a burst of up to 30 frames/s within half a second of the chosen peak on either side.
+The burst follows the contact area anywhere on the player. If the finder cannot
+localize it, the burst uses the whole player. Reaction and exit use up to 6 and
+2 frames/s. Source timing and frame and image budgets can reduce these rates.
+Crops fit within 640 pixels on the long side by default. Use `--full-size-crops`
+to retain source resolution. This also increases the image budget from 22,000
+to 60,000 patches. Check the manifest before comparing different runs.
+
+The C table distinguishes ordinary support, free movement, external contact,
+compression, entrapment, forced movement and unclear evidence. Only compression,
+entrapment and forced movement count as unusual loading. The historical
+`region-test` keeps its original prompt and broader definition of loading.
+
+- `--judge-policy auto` (default) requests a judge for an empty ranking, at least
+  50% unresolved, a gap of five percentage points or less between the top two,
+  or a leading region without visible unusual loading and a shared citation
+  between its row and ranking. These thresholds are provisional.
+- `--judge-policy always` checks every review for paired comparisons.
+- `--judge-policy never` uses the investigator alone. Omit `--judge-effort`.
+
+```bash
+python -m injury_analysis native-video --adaptive-finder --mock \
+  --video data/fixtures/synthetic.mp4 --output runs/sol-mock
+```
+
+Removing `--mock` starts a paid run. Add `--subject` and set a spending limit
+with `--max-cost-usd`. Each stage allows one correction for structural errors.
+Medical wording alone never triggers a correction. The budget is checked before
+each generation. If a requested judge cannot fit, the run stops and keeps the
+saved responses. Percentages are uncalibrated.
+
+The planner has a 4,000-token output limit. Review and judgment retain 16,000
+each. `capture_plan.json` lists the preliminary hypotheses and their requests.
+`moments.json` links those hypotheses by one-based position to the boxes,
+time windows, planned rates and output sizes. Preview IDs refer only to the
+manifest under `previews/`. Later stages use the main manifest.
+`judge_decision.json` records the policy, automatic triggers and whether a judge
+was requested. In `region_report.json`, `final_source` selects the first review
+or judge. When the judge is skipped, `verdict` and `same_first_choice` are null.
+The report includes the original ranking in either case. `same_first_choice`
+compares locations only. For each assessment, `mechanism` separates observations
+from interpretation. `injuries.ranking[0]` gives the best injury guess when there
+is a plausible location. `injuries.preference` and `injuries.rationale` explain
+the choice. The judge receives the observation rows and viewing limitations
+without either ranking or the first mechanism assessment.
+
+Use the comparison table in `details.md` for manual scoring against independent
+references after the run. Score the leading side and region, movement mechanism
+and first injury type separately. Leave missing reference labels unscored.
+Agreement between models alone does not count as a correct answer.
 
 ### Architecture B · Muse investigation and Astra judgment
 

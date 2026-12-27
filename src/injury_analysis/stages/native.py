@@ -9,9 +9,12 @@ from injury_analysis.constants import ASTRA_MODEL, DEFAULT_MUSE_MODEL
 from injury_analysis.errors import RunStopped
 from injury_analysis.models.native import MAX_TURNS, NativeReport, NativeSession
 from injury_analysis.models.native_muse import MuseSession, OVERVIEW, FOCUS, EXTRA
-from injury_analysis.models.native_plus import PlusSession, OVERVIEW_LIMIT, BEFORE, AFTER
+from injury_analysis.models.native_plus import PlusSession, OVERVIEW_LIMIT, BEFORE, AFTER, PREPARATION_TURNS
+from injury_analysis.models.native_sol import FINDER_EFFORT, FINDER_OUTPUT_LIMIT, AdaptiveSession, JudgePolicy
 from injury_analysis.models.schemas import JudgedVerdict, NativeVerdict
+from injury_analysis.models.subscription import SubscriptionPlusSession
 from injury_analysis.models.validation import mentioned_frame_ids
+from injury_analysis.stages.region_report import render_region_details, render_region_summary
 from injury_analysis.video.native import VideoLibrary
 
 
@@ -35,7 +38,7 @@ def render_summary(verdict: NativeVerdict, *, mock: bool, details: str = "detail
     return "\n\n".join(s for s in sections if s) + "\n"
 
 
-def _render_details(result: NativeReport, library: VideoLibrary, session: NativeSession) -> str:
+def _render_details(result: NativeReport, library: VideoLibrary, session: NativeSession | SubscriptionPlusSession) -> str:
     frames = library.manifest.by_id()
 
     def cite(ids):
@@ -45,12 +48,17 @@ def _render_details(result: NativeReport, library: VideoLibrary, session: Native
 
     verdict = result.final_verdict
     source = "Offline fixture · No live analysis" if session.config.mock else f"{ASTRA_MODEL} · {session.effort}"
-    if isinstance(session, PlusSession):
-        source += " · A+ · Muse preparation, Astra investigator and independent judge"
+    if isinstance(session, SubscriptionPlusSession):
+        source += f" · Subscription A+ · Codex with ChatGPT · {session.preparation_effort} preparation"
+    elif isinstance(session, PlusSession):
+        prep = f"Astra {session.preparation_effort}" if session.preparation_effort else "Muse"
+        source += f" · A+ · {prep} preparation, Astra investigator and independent judge"
     elif isinstance(session, MuseSession):
         source += f" · {DEFAULT_MUSE_MODEL} investigator and independent Astra judge"
     else:
         source += " · Combined review" if session.combined else " · Investigator and independent judge"
+    if not session.combined:
+        source += f" · Judge effort {session.judge_effort}"
     lines = ["# Native video review", "", source, "",
              "> These are possibilities based on visible movement. Video alone cannot establish a diagnosis.",
              "", "## Observed movement", "", verdict.observed_movement, ""]
@@ -107,40 +115,80 @@ def _render_details(result: NativeReport, library: VideoLibrary, session: Native
 
 
 def run_native_video(config: RunConfig, effort: str, *, combined: bool = False,
-                     muse_investigator: bool = False, a_plus: bool = False) -> float:
+                     muse_investigator: bool = False, a_plus: bool = False,
+                     preparation_effort: str | None = None, judge_effort: str | None = None,
+                     structured_judge: bool = False, subscription: bool = False,
+                     sol_finder: bool = False, judge_policy: JudgePolicy | None = None) -> float:
     directory = config.output_dir
     if not config.clips or config.max_frames < len(config.clips) or not math.isfinite(config.max_duration_s):
         raise RunStopped("Provide a finite duration limit and at least one frame per angle.")
     if directory.exists() and (not directory.is_dir() or any(directory.iterdir())):
         raise RunStopped("Use a new or empty output directory for a native video run.")
-    if sum((combined, muse_investigator, a_plus)) > 1:
+    if sum((combined, muse_investigator, a_plus, sol_finder)) > 1:
         raise RunStopped("Choose only one native video architecture.")
-    if a_plus:
-        session = PlusSession(config, effort)
+    if preparation_effort and not a_plus:
+        raise RunStopped("--preparation-effort requires --a-plus.")
+    if structured_judge and not a_plus:
+        raise RunStopped("--structured-judge requires --a-plus.")
+    if judge_effort and combined:
+        raise RunStopped("--combined has no independent judge. Use --effort.")
+    if judge_policy is not None and not sol_finder:
+        raise RunStopped("--judge-policy requires --adaptive-finder (alias --sol-finder).")
+    if judge_policy == "never" and judge_effort:
+        raise RunStopped("--judge-effort cannot be used with --judge-policy never.")
+    if subscription:
+        if not a_plus or config.mock:
+            raise RunStopped("--subscription requires --a-plus and cannot be combined with --mock.")
+        preparation_effort = preparation_effort or "medium"
+        session = SubscriptionPlusSession(config, effort, preparation_effort=preparation_effort,
+                                          judge_effort=judge_effort, structured_judge=structured_judge)
+    elif a_plus:
+        session = PlusSession(config, effort, preparation_effort=preparation_effort, judge_effort=judge_effort,
+                              structured_judge=structured_judge)
+    elif sol_finder:
+        session = AdaptiveSession(config, effort, judge_effort=judge_effort, judge_policy=judge_policy or "auto")
     elif muse_investigator:
-        session = MuseSession(config, effort)
+        session = MuseSession(config, effort, judge_effort=judge_effort)
     else:
-        session = NativeSession(config, effort, combined=combined)
+        session = NativeSession(config, effort, combined=combined, judge_effort=judge_effort)
     directory.mkdir(parents=True, exist_ok=True)
     settings = dict(mode="native_video", model=ASTRA_MODEL, mock=config.mock, effort=effort,
                     architecture="combined" if combined else "independent_judge",
-                    max_judge_attempts=0 if combined else 2,
+                    max_judge_attempts=0 if combined else 2, judge_effort=None if combined else session.judge_effort,
                     max_frames=config.max_frames, max_turns=MAX_TURNS, max_cost_usd=config.max_cost_usd,
                     max_duration_s=config.max_duration_s, audio=False, subjects=config.subjects,
+                    full_size_crops=config.full_size_crops,
                     status="running")
     if muse_investigator:
         settings.update(architecture="muse_investigator", investigator=DEFAULT_MUSE_MODEL,
                         max_turns=2, max_judge_attempts=3, overview_frames=OVERVIEW,
                         focus_frames=FOCUS, extra_frames=EXTRA, max_additional_looks=1)
+    if sol_finder:
+        settings.update(architecture="adaptive_finder", finder_model=ASTRA_MODEL, finder_effort=FINDER_EFFORT,
+                        finder_output_limit=FINDER_OUTPUT_LIMIT,
+                        judge_policy=session.judge_policy, max_turns=2, max_finder_attempts=2,
+                        max_judge_attempts=0 if session.judge_policy == "never" else 2)
     if a_plus:
-        settings.update(architecture="a_plus", preparation_model=DEFAULT_MUSE_MODEL,
+        settings.update(architecture="a_plus", preparation_model=ASTRA_MODEL if preparation_effort else DEFAULT_MUSE_MODEL,
+                        judge_prompt_version="v2" if structured_judge else "v1",
+                        preparation_effort=preparation_effort, max_preparation_turns=PREPARATION_TURNS if preparation_effort else 2,
                         preparation_frames=OVERVIEW_LIMIT, pre_event_s=BEFORE, post_event_s=AFTER)
+    if subscription:
+        settings.update(provider="codex_chatgpt", subscription=True, sampling="overview_detail_crop",
+                        max_cost_usd=None, max_turns=2, max_preparation_turns=2)
     path = directory / "run_config.json"
     path.write_text(json.dumps(settings, indent=2) + "\n")
     started = time.monotonic()
     try:
+        if isinstance(session, AdaptiveSession):
+            library, report = session.run()
+            settings.update(final_source=report.final_source, judge_reasons=report.judge_reasons)
+            (directory / "details.md").write_text(render_region_details(report, library, session))
+            (directory / "report.md").write_text(render_region_summary(report, mock=config.mock))
+            settings["status"] = "completed"
+            return session.spent
         notes = ""
-        if isinstance(session, PlusSession):
+        if isinstance(session, (PlusSession, SubscriptionPlusSession)):
             library, records = session.prepare()
             notes = "\n## [Footage quality](preparation/plan.json)\n\n"
             for (key, clip), record in zip(library.sources.items(), records, strict=True):
@@ -151,7 +199,8 @@ def run_native_video(config: RunConfig, effort: str, *, combined: bool = False,
         result = session.analyze(library)
         (directory / "native_report.json").write_text(result.model_dump_json(indent=2) + "\n")
         (directory / "details.md").write_text(_render_details(result, library, session) + notes)
-        (directory / "report.md").write_text(render_summary(result.final_verdict, mock=config.mock) + notes)
+        prefix = "Subscription A+ · Codex with ChatGPT · Silent frame review\n\n" if subscription else ""
+        (directory / "report.md").write_text(prefix + render_summary(result.final_verdict, mock=config.mock) + notes)
         settings["status"] = "completed"
         return session.spent
     finally:

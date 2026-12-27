@@ -18,6 +18,7 @@ def build_contact_sheets(
     frames_per_sheet: int = 6,
     directory: str = "contact_sheets",
     sheet_prefix: str = "sheet",
+    thumb_width: int = 360,
 ) -> FrameManifest:
     if columns < 1 or frames_per_sheet < 1:
         raise InjuryAnalysisError("Contact sheet layout must use positive sizes")
@@ -34,7 +35,8 @@ def build_contact_sheets(
     for number, chunk in enumerate(chunks, start=1):
         sheet_id = f"{sheet_prefix}_{number:03d}"
         filename = f"{sheet_id}.jpg"
-        _render_sheet(chunk, sheets_dir / filename, output_dir, sheet_id=sheet_id, columns=columns)
+        _render_sheet(chunk, sheets_dir / filename, output_dir, sheet_id=sheet_id, columns=columns,
+                      thumb_width=thumb_width)
         records.append(
             ContactSheetRecord(
                 sheet_id=sheet_id,
@@ -58,8 +60,8 @@ def _render_sheet(
     *,
     sheet_id: str,
     columns: int,
+    thumb_width: int = 360,
 ) -> None:
-    thumb_width = 360
     label_height = 36
     header_height = 32
     padding = 8

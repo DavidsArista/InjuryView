@@ -21,6 +21,7 @@ from injury_analysis.evaluation import load_annotations, score_runs, summarize, 
 from injury_analysis.pipeline import run_pipeline
 from injury_analysis.provenance import file_sha256
 from injury_analysis.stages.native import run_native_video
+from injury_analysis.stages.region_replay import ARMS, Expectation, run_region_test
 from injury_analysis.video.synthetic import write_synthetic_video
 
 
@@ -141,16 +142,46 @@ def build_parser() -> argparse.ArgumentParser:
     native.add_argument("--output", required=True, type=Path, help="New or empty run directory")
     architecture = native.add_mutually_exclusive_group()
     architecture.add_argument("--a-plus", action="store_true",
-                              help="Prepare footage with Meta Muse and FFmpeg before both OpenAI Astra stages")
+                              help="Prepare footage with Muse or Astra and FFmpeg before independent review")
+    architecture.add_argument("--adaptive-finder", "--sol-finder", dest="sol_finder", action="store_true",
+                              help="Architecture C uses Astra to plan close-ups, review them and optionally judge")
+    native.add_argument("--judge-policy", choices=("auto", "always", "never"),
+                        help="With --adaptive-finder, judge uncertain reviews (auto, default), all or none")
     architecture.add_argument("--combined", action="store_true", help="Use the original single-context review")
     architecture.add_argument("--muse-investigator", action="store_true",
                               help="Send overview frames to Meta Muse and curated evidence to OpenAI Astra")
-    native.add_argument("--effort", choices=("low", "medium", "high", "xhigh", "max"),
+    efforts = ("low", "medium", "high", "xhigh", "max")
+    native.add_argument("--effort", choices=efforts,
                         help="Reasoning effort for Astra (high by default, medium with --combined)")
-    native.add_argument("--max-cost-usd", type=float, default=5.0, help="Estimated spend limit across all turns")
+    native.add_argument("--preparation-effort", choices=efforts,
+                        help="Use Astra at this effort for --a-plus preparation (default: Muse)")
+    native.add_argument("--judge-effort", choices=efforts,
+                        help="Independent Astra judge effort (defaults to --effort, or medium with --adaptive-finder)")
+    native.add_argument("--structured-judge", action="store_true",
+                        help="Use the A+ v2 judge prompt to compare up to three hypotheses (requires --a-plus)")
+    native.add_argument("--subscription", action="store_true",
+                        help="Use ChatGPT-signed-in Codex for --a-plus. No API key or API fallback.")
+    native.add_argument("--max-cost-usd", type=float, help="API spend limit across all turns (default 5)")
     native.add_argument("--max-duration", type=float, default=120, help="Maximum seconds per video")
     native.add_argument("--max-frames", type=int, default=180, help="Total frames including repeat reads")
+    native.add_argument("--full-size-crops", action="store_true",
+                        help="Never shrink a requested crop below source resolution (off by default)")
     native.add_argument("--mock", action="store_true", help="Exercise local reads with no API calls")
+
+    region = subparsers.add_parser(
+        "region-test",
+        help="Compare crop sizes and prompts on a saved run's exact frames. No API calls without --live.",
+    )
+    region.add_argument("--from-run", required=True, type=Path, help="Finished native-video run to take frames from")
+    region.add_argument("--angle", action="append", help="Saved angle to use. Repeat for more (default: all)")
+    region.add_argument("--arm", action="append", choices=tuple(ARMS), help="Version to run (default: all four)")
+    region.add_argument("--repeats", type=int, default=5, help="Reviews per version")
+    region.add_argument("--output", required=True, type=Path, help="New folder, or an earlier test to continue")
+    region.add_argument("--effort", choices=efforts, default="high")
+    region.add_argument("--expect", metavar="SIDE:REGION", help="Scoring only, such as left:ankle_foot. Never sent")
+    region.add_argument("--expect-window", metavar="START-END", help="Scoring only. Seconds a cited frame must fall in")
+    region.add_argument("--live", action="store_true", help="Make the paid API calls")
+    region.add_argument("--max-cost-usd", type=float, default=5.0, help="Estimated spend limit for this command")
 
     score = subparsers.add_parser(
         "score",
@@ -220,7 +251,8 @@ def main(argv: list[str] | None = None) -> int:
     except InjuryAnalysisError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    if args.command in ("analyze", "native-video") and not args.mock:
+    subscription = args.command == "native-video" and args.subscription
+    if args.command in ("analyze", "native-video") and not args.mock and not subscription:
         load_project_env()
     try:
         if args.command == "make-fixture":
@@ -232,22 +264,44 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"Wrote {args.output}")
             return 0
+        if args.command == "region-test":
+            if args.expect_window and not args.expect:
+                raise InjuryAnalysisError("--expect-window requires --expect.")
+            expected = Expectation.parse(args.expect, args.expect_window) if args.expect else None
+            if args.live:
+                load_project_env()
+            print(run_region_test(
+                args.from_run, args.output, angles=args.angle or [], arms=list(dict.fromkeys(args.arm or ARMS)),
+                repeats=args.repeats, effort=args.effort, live=args.live, max_cost_usd=args.max_cost_usd,
+                expected=expected,
+            ))
+            print(f"\n{args.output / 'results.md'}")
+            return 0
         if args.command == "native-video":
+            if subscription and args.max_cost_usd is not None:
+                raise InjuryAnalysisError("--max-cost-usd cannot limit subscription usage.")
             labels = args.label or ["clip"]
             if len(labels) != len(args.video):
                 raise InjuryAnalysisError("Pass one --label for each --video.")
             config = RunConfig(
                 video_path=args.video[0], output_dir=args.output, provider="openai", model_name=ASTRA_MODEL,
                 clips=[ClipSpec(video_path=p, label=name) for p, name in zip(args.video, labels, strict=True)],
-                max_duration_s=args.max_duration, max_frames=args.max_frames, max_cost_usd=args.max_cost_usd,
-                subjects=args.subject or [], mock=args.mock,
+                max_duration_s=args.max_duration, max_frames=args.max_frames,
+                max_cost_usd=5.0 if args.max_cost_usd is None else args.max_cost_usd,
+                subjects=args.subject or [], mock=args.mock, full_size_crops=args.full_size_crops,
             )
             effort = args.effort or ("medium" if args.combined else "high")
             spent = run_native_video(config, effort, combined=args.combined,
-                                     muse_investigator=args.muse_investigator, a_plus=args.a_plus)
+                                     muse_investigator=args.muse_investigator, a_plus=args.a_plus,
+                                     preparation_effort=args.preparation_effort, judge_effort=args.judge_effort,
+                                     structured_judge=args.structured_judge, subscription=subscription,
+                                     sol_finder=args.sol_finder, judge_policy=args.judge_policy)
             report = config.output_dir / "report.md"
             print(report.read_text().removeprefix("# "))
-            print(f"Estimated API spend for this invocation: ${spent:.4f}")
+            if subscription:
+                print("Codex with ChatGPT · Subscription usage · No provider API calls")
+            else:
+                print(f"Estimated API spend for this invocation: ${spent:.4f}")
             print(report)
             return 0
         pro = args.pro or args.light

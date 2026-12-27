@@ -10,7 +10,7 @@ from injury_analysis.cli import main
 from injury_analysis.config import ClipSpec, RunConfig
 from injury_analysis.constants import ASTRA_MODEL
 from injury_analysis.errors import RunStopped
-from injury_analysis.models.native import _fixture, _parse
+from injury_analysis.models.native import JUDGE, STRUCTURED_JUDGE, _fixture, _parse
 from injury_analysis.models.schemas import EvidenceReview, Finding, NativeVerdict
 from injury_analysis.models.validation import validate_native_verdict
 from injury_analysis.video.ffmpeg import run_command
@@ -623,3 +623,91 @@ def test_a_plus_separate_clocks_and_unchanged_astra_prompts(tmp_path, synthetic_
     assert not (plus / "usage.jsonl").exists()
     for filename in ["native_prompt.txt", "judge_prompt.txt"]:
         assert (plus / filename).read_text() == (tmp_path / "a" / filename).read_text()
+
+
+@pytest.mark.parametrize("mode", ["ok", "unsafe", "low_budget", "judge_retry", "structured", "structured_retry"])
+def test_astra_preparation_and_separate_efforts(monkeypatch, tmp_path, synthetic_video, mode):
+    stages = []
+    structured = mode.startswith("structured")
+    retry = mode.endswith("_retry")
+
+    def handle(request):
+        assert request.url.host == "api.openai.com"
+        body = json.loads(request.content)
+        stage = body["text"]["format"]["name"]
+        assert body["reasoning"]["effort"] == {
+            "astra_preparation": "medium", "native_evidence": "high", "native_judge": "xhigh",
+        }[stage]
+        if stage == "native_judge":
+            assert body["instructions"] == (STRUCTURED_JUDGE if structured else JUDGE)
+            assert ("Compare every pair" in body["instructions"]) == structured
+        else:
+            assert "Compare every pair" not in body["instructions"]
+        if stage == "astra_preparation":
+            assert body["tools"][0]["type"] == "video_read"
+            assert "40 frames total" in body["input"][0]["content"][-1]["text"]
+        else:
+            assert "private-prep" not in request.content.decode()
+            assert "unsafe_caption" not in request.content.decode()
+        if request.url.path.endswith("/input_tokens"):
+            assert stage == "native_judge"
+            return httpx2.Response(200, json={"input_tokens": 7000})
+        stages.append(stage)
+        if stage == "astra_preparation":
+            if stages.count(stage) == 1:
+                return _reply([_read(call="private-prep")])
+            selection = dict(anchor="f002", event_visible=True, reaction_visible=True, last_reaction="f004",
+                             obstructed=True, unsafe_caption=mode == "unsafe", masks=[])
+            return _reply(_answer(dict(selections=[selection])))
+        if stage == "native_evidence":
+            if stages.count(stage) == 1:
+                assert len(body["input"]) == 1
+                return _reply([_read()])
+            return _reply(_answer(dict(findings=[dict(claim="The heel lowers.", verdict="directly_supported",
+                rationale="The foot stays down.", frame_ids=["f001", "f002"])], limitations=[])))
+        decision = _decision()
+        if retry and stages.count(stage) == 1:
+            decision["location"]["frame_ids"] = ["f999"]
+        return _reply(_answer(decision))
+
+    _install(monkeypatch, handle)
+    args = _args(synthetic_video, tmp_path) + ["--a-plus", "--preparation-effort", "medium",
+                                              "--judge-effort", "xhigh", "--max-frames", "4"]
+    if structured:
+        args.append("--structured-judge")
+    if mode == "low_budget":
+        args += ["--max-cost-usd", "0.90"]
+    assert main(args) == (2 if mode in ("unsafe", "low_budget") else 0)
+    config = json.loads((tmp_path / "run_config.json").read_text())
+    assert config["judge_prompt_version"] == ("v2" if structured else "v1")
+    assert config["preparation_model"] == ASTRA_MODEL
+    assert config["preparation_effort"] == "medium" and config["judge_effort"] == "xhigh"
+    assert config["known_estimated_cost_usd"] == pytest.approx(0.10 * len(stages))
+    if mode == "low_budget":
+        assert not stages
+    elif mode == "unsafe":
+        assert stages == ["astra_preparation"] * 2
+    else:
+        rows = [json.loads(line) for line in (tmp_path / "usage.jsonl").read_text().splitlines()]
+        assert [r["effort"] for r in rows] == ["medium"] * 2 + ["high"] * 2 + ["xhigh"] * (2 if retry else 1)
+        assert [r["images"] for r in rows[:4]] == [0, 4, 0, 4]
+
+
+@pytest.mark.parametrize("flags", [
+    ["--structured-judge"],
+    ["--preparation-effort", "medium"],
+    ["--muse-investigator", "--preparation-effort", "medium"],
+    ["--combined", "--judge-effort", "xhigh"],
+])
+def test_reject_effort_without_matching_stage(tmp_path, synthetic_video, flags):
+    assert main(_args(synthetic_video, tmp_path) + ["--mock", *flags]) == 2
+    assert not (tmp_path / "run_config.json").exists()
+
+
+def test_astra_preparation_offline(tmp_path, synthetic_video):
+    args = _args(synthetic_video, tmp_path) + ["--mock", "--a-plus", "--preparation-effort", "medium",
+                                              "--judge-effort", "xhigh"]
+    assert main(args) == 0
+    assert "STAGE: astra_preparation" in (tmp_path / "preparation/prompt-1.txt").read_text()
+    assert "Judge effort xhigh" in (tmp_path / "details.md").read_text()
+    assert not (tmp_path / "usage.jsonl").exists()

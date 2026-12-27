@@ -1,0 +1,95 @@
+{
+  "case": "Tucker Kraft against Buffalo",
+  "reference": "Left knee MCL",
+  "scoring": "Side and tissue of the first hypothesis, excluding severity",
+  "reference_url": "https://www.sportsradiobuffalo.com/2026/12/14/report-packers-te-tucker-kraft-torn-mcl-out-for-season/",
+  "model": "gpt-6.3-astra",
+  "judge_effort": "xhigh",
+  "reuse": "Saved A+ v1 evidence, reran only v2 Judge",
+  "input_check": {
+    "shared_payload_sha256": "652f1368284eacdf7a5d40dc8a13f84a77e95a4e9b25c86a907834cc393f08c8",
+    "v1_system_sha256": "90b44b3c3e3cca3f0b7ef4b68a673127226312b4c8a5e900d22af4c578810b82",
+    "v2_system_sha256": "806368dbedcd475863e05ea9bf7fcb35d725ee21659281e2b6d50a0d09564ad3",
+    "images": 179,
+    "distinct_source_frames": 139,
+    "crops": 76,
+    "findings": 12,
+    "evidence_sha256": "1dd337944e9e4932a01b07f92ddb558733a9eb8106e7c31a7c8a4bcb2e2c50f8"
+  },
+  "v1": {
+    "ranking": [
+      {
+        "name": "Possible left knee hyperextension injury (ACL or posterior capsule)",
+        "confidence": "low"
+      },
+      {
+        "name": "Possible left medial collateral ligament sprain",
+        "confidence": "low"
+      },
+      {
+        "name": "Possible left knee contusion",
+        "confidence": "low"
+      }
+    ],
+    "reference_rank": 2,
+    "first_ranked_match": false,
+    "evidence_sufficiency": "suggestive",
+    "location": {
+      "value": "Left knee",
+      "confidence": "high"
+    },
+    "mechanism": {
+      "value": "Contact-associated left knee straightening with possible overextension and rotation",
+      "confidence": "moderate"
+    },
+    "structure": {
+      "value": "Left knee ligaments or posterior capsule",
+      "confidence": "low"
+    },
+    "rationale": "The progression from a flexed knee in f048 to near-straight alignment in f160 and a slight apparent reversal of the bend in f164, f168 and f170 gives an extension-related injury a modest visual edge. The competing medial collateral explanation shares the wide-foot position, but there is less distinct evidence of a separate inward collapse. The changing alignment is also more conspicuous than the direct glove contact. However, the moving shoe, changing limb orientation and simultaneous waist tackle could produce this appearance during ordinary movement under contact. The subsequent knee holding in f155 and f159 strengthens localization without distinguishing the affected tissues.",
+    "distinct_cited_ids": 87,
+    "judge_generations": 2,
+    "judge_input_counts": 2,
+    "estimated_judge_usd": 1.88579,
+    "judge_seconds": 203.651,
+    "input_tokens": 151275,
+    "output_tokens": 9326,
+    "report_sha256": "1c893be6eb8105467857052e5d7e0b0497d0de4c1637ffb18484719e6ab995d3"
+  },
+  "v2": {
+    "ranking": [
+      {
+        "name": "Possible left knee capsuloligamentous sprain",
+        "confidence": "moderate"
+      },
+      {
+        "name": "Possible left knee contusion",
+        "confidence": "low"
+      }
+    ],
+    "reference_rank": null,
+    "first_ranked_match": false,
+    "evidence_sufficiency": "suggestive",
+    "location": {
+      "value": "Left knee region",
+      "confidence": "high"
+    },
+    "mechanism": {
+      "value": "Contact-associated left knee straightening toward end range, possibly beyond neutral",
+      "confidence": "moderate"
+    },
+    "structure": {
+      "value": "Left knee capsule or stabilizing ligaments",
+      "confidence": "low"
+    },
+    "rationale": "The extension-related explanation has a modest visual edge. The progression toward straight alignment in f052 and f160, followed by a slight apparent reversal of the thigh–shin angle in f168 and f171 while the shoe remains low, is more suggestive of end-range knee stress than of an isolated superficial impact. The competing direct-impact explanation has genuine support from the glove contact in f123 and f126, but that contact appears to travel down the leg rather than produce a distinct impact at the knee. Ordinary movement during a widening, off-balance stance remains a substantial counterexample: the right foot comes down, the left foot can tip or slide, and knee flexion resumes in f073 and f081. The later knee holding in f148 and f155 distinguishes the region better than the cause. Neither extension beyond the normal range nor involvement of a particular tissue can be established from this projection.",
+    "distinct_cited_ids": 87,
+    "judge_generations": 2,
+    "judge_input_counts": 2,
+    "estimated_judge_usd": 1.83462,
+    "judge_seconds": 199.243,
+    "input_tokens": 152114,
+    "output_tokens": 7837,
+    "report_sha256": "1e0327bed927e410b1f4a972c0e2035aa8238d763622b114cc5cbffb3b9c7e89"
+  }
+}

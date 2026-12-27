@@ -1,0 +1,162 @@
+[
+  {
+    "case": "Evans",
+    "stages": {
+      "astra_preparation": {
+        "effort": "medium",
+        "calls": 4,
+        "estimated_usd": 0.2832,
+        "images_per_final_call": 40
+      },
+      "native_investigator": {
+        "effort": "high",
+        "calls": 6,
+        "estimated_usd": 2.07355,
+        "images_per_final_call": 179
+      },
+      "native_judge": {
+        "effort": "xhigh",
+        "calls": 2,
+        "estimated_usd": 1.78047,
+        "images_per_final_call": 179
+      }
+    },
+    "clips": [
+      {
+        "label": "play",
+        "prepared_sha256": "727d1102e29c0a84fcbcaa3dfb22d6412e0557d90a161aff8e9b4542e76da605",
+        "event_s": 1.785117,
+        "last_reaction_s": 7.5075,
+        "obstructed": true
+      },
+      {
+        "label": "later-walk",
+        "prepared_sha256": "36f59f81f6ca984764d3855713b6f6b8f1c07acfdc4c611758d73162c0ab5896",
+        "event_s": null,
+        "last_reaction_s": 8.992317,
+        "obstructed": true
+      }
+    ],
+    "ranking": [
+      "Possible left calf-Achilles strain",
+      "Possible left ankle sprain",
+      "Possible right knee contusion"
+    ],
+    "confidence": "low",
+    "support": "inconclusive",
+    "structure": null,
+    "wall_s": 296.154,
+    "estimated_usd": 4.13722,
+    "report_sha256": "a094d5b09aace4b36f72cb1cda4797950031d1e83ee7b737edfd8b7363ace283",
+    "score": "partial",
+    "shared_source_frames": 55,
+    "distinct_source_frames": 166
+  },
+  {
+    "case": "Samuel",
+    "stages": {
+      "astra_preparation": {
+        "effort": "medium",
+        "calls": 4,
+        "estimated_usd": 0.28505,
+        "images_per_final_call": 39
+      },
+      "native_investigator": {
+        "effort": "high",
+        "calls": 6,
+        "estimated_usd": 1.94004,
+        "images_per_final_call": 180
+      },
+      "native_judge": {
+        "effort": "xhigh",
+        "calls": 1,
+        "estimated_usd": 0.84282,
+        "images_per_final_call": 180
+      }
+    },
+    "clips": [
+      {
+        "label": "play",
+        "prepared_sha256": "6f00865f5d91ac24347f5450550b8a4b911b1b02c65b0b0dda64b5c5f4324520",
+        "event_s": 5.868333,
+        "last_reaction_s": 18.741667,
+        "obstructed": true
+      },
+      {
+        "label": "later-walk",
+        "prepared_sha256": "f16e3e2a21c934ed5cfceb0d6283a35c955398324045efa4510407c404875b47",
+        "event_s": null,
+        "last_reaction_s": 21.1,
+        "obstructed": true
+      }
+    ],
+    "ranking": [
+      "Possible right shoulder girdle impact injury",
+      "Possible right elbow or forearm impact injury",
+      "Possible head impact injury"
+    ],
+    "confidence": "low",
+    "support": "inconclusive",
+    "structure": null,
+    "wall_s": 265.55,
+    "estimated_usd": 3.06791,
+    "report_sha256": "937243c86e9355bcfba3935cb5c5ceb44fabe3a9d2aa4fc8e2dba2c5d4c221dc",
+    "score": "unscored",
+    "shared_source_frames": 101,
+    "distinct_source_frames": 174
+  },
+  {
+    "case": "Stribling",
+    "stages": {
+      "astra_preparation": {
+        "effort": "medium",
+        "calls": 4,
+        "estimated_usd": 0.29353,
+        "images_per_final_call": 40
+      },
+      "native_investigator": {
+        "effort": "high",
+        "calls": 7,
+        "estimated_usd": 2.16641,
+        "images_per_final_call": 180
+      },
+      "native_judge": {
+        "effort": "xhigh",
+        "calls": 2,
+        "estimated_usd": 1.51511,
+        "images_per_final_call": 180
+      }
+    },
+    "clips": [
+      {
+        "label": "play",
+        "prepared_sha256": "736be3a9f8f839ca2bf58377cf66bf4fea4937803634546eb511f025ed0f09d2",
+        "event_s": 0.4,
+        "last_reaction_s": 11.1,
+        "obstructed": false
+      },
+      {
+        "label": "later-exit",
+        "prepared_sha256": "3538f5e87b5e06ed64d4adb56aae53b6e58f12a1bf928762afcae694eaa85c3c",
+        "event_s": null,
+        "last_reaction_s": 8.525183,
+        "obstructed": true
+      }
+    ],
+    "ranking": [
+      "Possible left Achilles tendon injury",
+      "Possible left calf muscle strain",
+      "Possible left knee sprain",
+      "Possible left ankle sprain"
+    ],
+    "confidence": "low",
+    "support": "inconclusive",
+    "structure": null,
+    "wall_s": 299.995,
+    "estimated_usd": 3.97505,
+    "report_sha256": "4fb434f692f09d3570b6013e2b79c73ce1cddf19367bdfce0c317c021a3467ab",
+    "score": "miss",
+    "shared_source_frames": 89,
+    "distinct_source_frames": 168
+  }
+]

@@ -64,6 +64,7 @@ class RunConfig(BaseModel):
     pro: bool = False
     light: bool = False
     judges_only: bool = False
+    full_size_crops: bool = False
     max_cost_usd: float = Field(default=5.0, gt=0, allow_inf_nan=False)
     max_investigations: int = Field(default=2, ge=0, le=2)
 
