@@ -171,12 +171,14 @@ def run_pipeline(config: RunConfig, adapter: ModelAdapter | None = None) -> Pipe
                 # A run without the flag must not leave an earlier second look looking current.
                 (output_dir / "second_look.json").unlink(missing_ok=True)
 
+            if config.pro and second_look is None:
+                raise InjuryAnalysisError("Pro requires a second look.")
             logger.info("Running candidate analysis")
             candidate, candidate_requests = run_candidate_analyzer(
                 recorder,
                 metadata,
                 candidate_manifest,
-                with_closeups(observer, second_look) if config.pro else observer,
+                with_closeups(observer, second_look) if config.pro and second_look is not None else observer,
                 output_dir,
                 video_name=video_name,
                 review_images=review_images,
@@ -203,6 +205,8 @@ def run_pipeline(config: RunConfig, adapter: ModelAdapter | None = None) -> Pipe
 
         decision_manifest = manifest
         if config.pro:
+            if second_look is None or review_manifest is None:
+                raise InjuryAnalysisError("Missing Pro review evidence.")
             judge_manifest = manifest
             judge_artifact, decision_manifest = run_pro_judges(
                 recorder, config, metadata, manifest, observer, blind, candidate,

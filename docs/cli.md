@@ -6,6 +6,18 @@ Run commands from the repository root. The free [quickstart](../README.md#try-it
 uses Architecture C. This reference also covers the earlier pipelines. Commands
 without `--mock` that invoke models can consume API or subscription usage.
 
+## Identify the player
+
+Both `native-video` and `analyze` accept the following optional fields. For evaluation, prefer visible details from the opening frame.
+
+```bash
+--player-number 7 --position QB --jersey-color white --pants-color blue --helmet-color silver --screen-position left
+```
+
+Numbers range from 0 to 99. Use `--help` for accepted positions and colors. Screen position refers to where the player starts on camera. The generated description is saved in `run_config.json` under `subjects`. Copy the first string exactly if an offline label needs a subject.
+
+For older commands or multiple players, use `--subject` alone and repeat it for additional players. All modes restrict descriptions and camera labels to a visual vocabulary. Leave out names, teams, injury terms and reactions. Use neutral camera labels such as `sideline` or `rear`. This guard cannot hide identities visible in the footage.
+
 ## Original analysis pipeline
 
 Evidence-first prototype for a short football clip. It inspects the video, extracts timestamped frames, and writes an observer timeline, mechanism candidates, a blind second look, a judge comparison, and a Markdown report.
@@ -43,7 +55,8 @@ The analyzer is not told a public injury outcome, and it is not given a preferre
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"
+python -m pip install uv==0.11.21
+uv sync --locked --extra dev --inexact
 ```
 
 ## Run the pipeline on a synthetic clip
@@ -296,11 +309,14 @@ python -m injury_analysis native-video --adaptive-finder --mock \
   --video data/fixtures/synthetic.mp4 --output runs/sol-mock
 ```
 
-Removing `--mock` starts a paid run. Add `--subject` and set a spending limit
+Removing `--mock` starts a paid run. [Identify the player](#identify-the-player) and set a spending limit
 with `--max-cost-usd`. Each stage allows one correction for structural errors.
 Medical wording alone never triggers a correction. The budget is checked before
 each generation. If a requested judge cannot fit, the run stops and keeps the
 saved responses. Percentages are uncalibrated.
+
+For a partial judge, [follow the recovery instructions](architecture.md#recover-a-partial-judge).
+Use `--resume-judge` with the saved cap. Only add `--raise-total-usd` to authorize a higher cumulative cap.
 
 The planner has a 4,000-token output limit. Review and judgment retain 16,000
 each. `capture_plan.json` lists the preliminary hypotheses and their requests.

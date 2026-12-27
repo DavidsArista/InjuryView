@@ -16,9 +16,7 @@ from injury_analysis.constants import (
 from injury_analysis.errors import InjuryAnalysisError
 
 _STEERING_PHRASES = (
-    "caleb williams",
     "youtube.com",
-    "-ysudwbehxk",
     "publicly reported",
 )
 

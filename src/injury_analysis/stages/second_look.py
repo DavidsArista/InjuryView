@@ -196,12 +196,12 @@ def run_second_look(
         observer,
         manifest,
         {angle: source.bounds for angle, source in sources.items()},
-        subject=(subjects or [None])[0],
+        subject=subjects[0] if subjects else None,
     )
     if blind is not None:
         # A missed angle in pass one should not prevent full-resolution review.
         alternate, _ = plan_windows(blind, manifest, {a: s.bounds for a, s in sources.items()},
-                                    subject=(subjects or [None])[0])
+                                    subject=subjects[0] if subjects else None)
         covered = {plan.clip_id for plan in plans}
         plans.extend(plan for plan in alternate if plan.clip_id not in covered)
         skipped = [note for note in skipped if not any(
@@ -282,7 +282,7 @@ def build_second_look_request(
     frame_rate: float,
     trimmed: int,
     subjects: list[str] | None = None,
-) -> ModelRequest:
+) -> ModelRequest[SecondLookReport]:
     angle = plan.clip_id or "this clip"
     frames = window_manifest.frames
     sheet_for = {

@@ -4,6 +4,14 @@ A running record of what we chose, why, and what would change it. Newest entry f
 
 ---
 
+## Phase 1.5 · Scoring and recovery safeguards
+
+The location and specific injury rankings answer different questions. The [offline scorecard](docs/scoring.md) grades each first pick against its own reference and shows the denominators, judge changes, repeat agreement and estimated costs. Scoring still happens after generation. The published cases remain retrospective.
+
+[Player identification](docs/cli.md#identify-the-player) uses shared constraints across modes. A [judge resume](docs/architecture.md#recover-a-partial-judge) can explicitly raise the total cap while preserving previous spending. A process lock protects concurrent runs. An interrupted request with an unknown charge blocks another attempt.
+
+From [PR #1](https://github.com/DavidsArista/InjuryView/pull/1), we adopted bounded checks for cautious diagnostic wording. We left concurrency and judge prompt changes for separate evaluation so frame selection and the judge’s evidence stay fixed.
+
 ## Architecture C · Recovery and offline evaluation
 
 The six-case development comparison left one valid review without a judge verdict. New runs save the review first, report partial outcomes explicitly and support [judge-only recovery](docs/architecture.md#recover-a-partial-judge) under the original total limit. Rate-limit retries are separate from structural corrections. Unknown spending blocks a resume.

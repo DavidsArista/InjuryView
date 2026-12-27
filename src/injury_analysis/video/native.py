@@ -58,7 +58,7 @@ def _sample(probed: list[ProbedFrame], start: float, end: float, fps: float, rem
     times = [f.time_s for f in candidates]
     if not times:
         raise UnavailableRead("No source frames in that interval.")
-    selected = []
+    selected: list[SelectedFrame] = []
     for i in range(math.ceil((end - start) * fps)):
         target = start + i / fps
         if target >= end:
@@ -91,11 +91,11 @@ class VideoLibrary:
         self.directory = config.output_dir
         self.limit = config.max_frames
         self.full_size_crops = config.full_size_crops
-        self.probed = {}
+        self.probed: dict[str, list[ProbedFrame]] = {}
         self.sources = {}
         self.history_bytes = 0
         self.crops: dict[str, Crop] = {}
-        self.calls = set()
+        self.calls: set[str] = set()
         if saved is not None:
             self.manifest = saved
             self.sources = {f"angle{i}": c for i, c in enumerate(saved.clips, 1)}

@@ -11,7 +11,7 @@ from injury_analysis.config import RunConfig
 from injury_analysis.errors import RunStopped
 from injury_analysis.provenance import file_sha256
 from injury_analysis.video.frames import FrameManifest
-from injury_analysis.video.native import Crop, VideoLibrary
+from injury_analysis.video.native import VideoLibrary
 
 
 def git_version() -> dict:
@@ -29,14 +29,30 @@ def git_version() -> dict:
         return unknown
 
 
-def usage_summary(directory: Path) -> dict:
+def usage_summary(directory: Path, *, breakdown: bool = False) -> dict:
     path = directory / "usage.jsonl"
     rows = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
-    return dict(usage_sha256=file_sha256(path) if path.exists() else None,
-                known_input_tokens=sum(r.get("input_tokens", 0) for r in rows),
-                known_output_tokens=sum(r.get("output_tokens", 0) for r in rows),
-                unknown_usage=any(r.get("estimated_cost_usd") is None for r in rows),
-                known_estimated_cost_usd=sum(r.get("estimated_cost_usd") or 0 for r in rows))
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("Invalid usage row.")
+        cost = row.get("estimated_cost_usd")
+        if cost is not None and (type(cost) not in (int, float) or not math.isfinite(cost) or cost < 0):
+            raise ValueError("Invalid cost in usage log.")
+    summary: dict = dict(
+        usage_sha256=file_sha256(path) if path.exists() else None,
+        known_input_tokens=sum(r.get("input_tokens", 0) for r in rows),
+        known_output_tokens=sum(r.get("output_tokens", 0) for r in rows),
+        unknown_usage=any(r.get("estimated_cost_usd") is None for r in rows),
+        known_estimated_cost_usd=sum(r.get("estimated_cost_usd") or 0 for r in rows),
+    )
+    if breakdown:
+        summary["stage_costs_usd"] = {}
+        for stage in ("find_moments", "region_review", "native_judge"):
+            costs = [r.get("estimated_cost_usd") for r in rows if r.get("stage") == stage]
+            if costs and None not in costs:
+                summary["stage_costs_usd"][stage] = sum(costs)
+        summary["unknown_usage"] |= not rows
+    return summary
 
 
 def evidence_hashes(directory: Path) -> dict:
@@ -45,10 +61,12 @@ def evidence_hashes(directory: Path) -> dict:
     return {name: file_sha256(directory / name) for name in names}
 
 
-def verify_resume(config: RunConfig, settings: dict) -> tuple[dict, VideoLibrary]:
+def verify_resume(config: RunConfig, settings: dict, raise_total_usd: float | None = None) -> tuple[dict, VideoLibrary]:
     """Verify the run before writing anything or making even a token-count request."""
     directory = config.output_dir
     try:
+        if (directory / ".judge-in-flight").exists():
+            raise RunStopped("Interrupted judge request with unknown cost. Cannot safely resume.")
         prior = json.loads((directory / "run_config.json").read_text())
         if prior["status"] != "partial" or prior["final_source"] != "review":
             raise RunStopped("Only a partial Architecture C judge can be resumed.")
@@ -58,10 +76,12 @@ def verify_resume(config: RunConfig, settings: dict) -> tuple[dict, VideoLibrary
         )):
             raise RunStopped("Resume requires the original settings, subjects and total cost limit.")
         usage = usage_summary(directory)
-        if usage["unknown_usage"] or any(prior[k] != v for k, v in usage.items()):
+        if (not config.mock and not usage["known_input_tokens"]) or usage["unknown_usage"] or any(
+            prior[k] != v for k, v in usage.items()
+        ):
             raise RunStopped("Cannot resume with unknown or changed usage.")
         spent = usage["known_estimated_cost_usd"]
-        if not math.isfinite(spent) or not 0 <= spent < config.max_cost_usd:
+        if not math.isfinite(spent) or not 0 <= spent < (raise_total_usd or config.max_cost_usd):
             raise RunStopped("No remaining estimated budget.")
         if prior["evidence_sha256"] != evidence_hashes(directory):
             raise RunStopped("Saved judge evidence changed.")

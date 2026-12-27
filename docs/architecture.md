@@ -39,13 +39,13 @@ python -m injury_analysis native-video \
   --adaptive-finder --judge-policy always \
   --effort high --judge-effort medium \
   --video data/raw/play.mp4 --label sideline \
-  --subject "Ball carrier in a dark jersey with white pants" \
+  --player-number 7 --jersey-color dark --pants-color white \
   --max-cost-usd 2 --output runs/play-01
 ```
 
-Repeat the `--video` and `--label` pair for each additional angle. Use a neutral player description. Architecture C checks subjects and angle labels against a [visual vocabulary](../src/injury_analysis/config.py). Describe the position, number and colors, for example `Player 7 in white`. For angles use terms like `wide`, `front`, `sideline` or `angle2`. This reduces text leakage. Broadcast graphics and recognizable uniforms can still reveal identity. Keep the expected outcome out of the request. The comparison used `always` to request a judge on every review. The default `auto` calls the judge only on specified uncertainty checks. See the [judge rules](cli.md#architecture-c--adaptive-capture-and-conditional-judging).
+Repeat the `--video` and `--label` pair for each additional angle. Use [structured player details](cli.md#identify-the-player) or a neutral `--subject` such as `Player 7 in white`. All analysis modes check subjects and angle labels against a [visual vocabulary](../src/injury_analysis/config.py). For angles use terms like `wide`, `front`, `sideline` or `angle2`. This reduces text leakage. Broadcast graphics and recognizable uniforms can still reveal identity. Keep the expected outcome out of the request. The comparison used `always` to request a judge on every review. The default `auto` calls the judge only on specified uncertainty checks. See the [judge rules](cli.md#architecture-c--adaptive-capture-and-conditional-judging).
 
-The cost limit is an estimate for this invocation. Before starting a generation, the runner checks whether the remaining allowance can accommodate it. A low allowance can stop a run before judgment. A transport failure can leave only partial output. Check completion before interpreting any result.
+The cost limit applies to the whole run, including any judge resumes. Before starting a generation, the runner checks whether the remaining allowance can accommodate it. A low allowance can stop a run before judgment. A transport failure can leave only partial output. Check completion before interpreting any result.
 
 ## Recover a partial judge
 
@@ -53,9 +53,11 @@ The runner saves the validated reviewer output before requesting judgment. On an
 
 If the requested judge fails, the CLI exits with status 2 and writes a **partial** report. The first review remains available. A skipped judge under `auto` or `never` is a completed review. Check `run_config.json` before treating either as a judged result.
 
-For a new-format partial checkpoint, repeat the **same command** with `--resume-judge` appended, including the original output directory, subjects, angles and total cost limit. This can make a **paid judge request**. It reuses the saved frames, checks the source hashes and judge request fingerprint and subtracts logged costs from the original allowance. It will not redo planning or review. If the budget was already insufficient, resuming under the same limit cannot fix that.
+For a partial checkpoint, repeat the original command with `--resume-judge` and the saved `--max-cost-usd`. Keep the same output directory, player, source clips and model settings. This can make a **paid judge request**. The runner verifies the source and evidence hashes, saved usage and judge request before generation. It reuses the frames and first review.
 
-Unknown usage, a changed request, a completed run or an older directory without a checkpoint prevents recovery. Keep the original directory intact for inspection. The earlier Richardson run is available for offline scoring only.
+If the saved limit was too low, explicitly authorize a larger **total**. For example, append `--resume-judge --raise-total-usd 2` to a command that used `--max-cost-usd 1.15`. With $0.48 already spent, $1.52 remains. The runner records the previous and new limits and prior spend in `run_config.json`. If another resume is needed, use the latest saved cap as `--max-cost-usd`.
+
+Only one process can use a run at a time. Exiting releases the lock. If a judge request was interrupted before its cost was recorded, the runner refuses to retry. Keep the run directory and any `.judge-in-flight` marker intact. Unknown or changed usage, a changed request, a completed run or an older directory without a checkpoint also prevents recovery. The earlier Richardson run is available for offline scoring only.
 
 ## Inspect the output
 

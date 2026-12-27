@@ -47,7 +47,7 @@ def build_observer_request(
     *,
     max_individual_images: int,
     subjects: list[str] | None = None,
-) -> ModelRequest:
+) -> ModelRequest[ObserverReport]:
     user_text = (
         subject_block(subjects or [])
         + metadata_block(metadata, manifest)

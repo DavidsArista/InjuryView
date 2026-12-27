@@ -47,11 +47,23 @@ python -m injury_analysis score --annotations runs/labels.json \
 
 ## Read the output
 
-Each event and annotator gets a separate row in the JSON `runs` array. The terminal prints a row for each stage. Evaluate each side, region and structure against its own reference. The combined result requires all three labels. Only the first pick counts.
+The terminal prints each stage and the JSON `runs` array keeps each event and annotator. Two rankings can legitimately disagree. A reviewer might rank the right knee first by location and still pick a left ankle sprain as the most plausible specific injury. Its top injury must use one of the ranked locations.
+
+- **Side and region** score the first location. **Structure** checks the first injury name. **Injury match** (`first_choice_correct`) requires the first injury’s own side, region and structure to match all three reference labels. The example above can miss both location checks and still match a left ankle reference. The JSON records both pairs and `rankings_disagree`.
 
 - Structure matching looks for the reference term or an explicit alias as a sequence of whole words, ignoring case and punctuation. This is a text check. Manually audit negation, ambiguous alternatives and uncommon terminology. It does not assess severity or mechanism.
 - An empty ranking is an abstention. It misses known injury labels. On controls, any ranked location counts as a false alarm. Exclude mock runs from performance estimates.
 - A skipped, failed or unavailable judge has no accuracy score. Count it separately when reporting completion. A partial run can still supply a valid reviewer score. A legacy run with only location predictions leaves structure unscored.
-- Check `provenance` for source hashes, model choices, reported tokens, costs and available Git metadata. Each run's cost appears once per matching annotation. Avoid double-counting it when multiple annotators score one play.
+- Check `provenance` for source hashes, model choices, reported tokens, costs and available Git metadata. Use the totals when multiple annotators score one play.
+
+## Compare several runs
+
+Pass multiple directories after `--runs`. If a directory is invalid, the command reports the error and exits with status 2. It still prints and saves valid results, with the errors in JSON. The same resolved directory counts once.
+
+The terminal summary and JSON `region_totals` cover Architecture C. Mocks remain visible in the individual rows and are excluded from totals. Matching annotations count once. Conflicting event IDs or references for a run exclude that run from performance totals and keep its cost. Resolve conflicts before drawing conclusions.
+
+- Each metric gives the count, eligible denominator and rate. A dash or null rate means there were no eligible observations. Judge impact counts corrected, worsened and unchanged **correctness** on paired, fully labelled injury picks. Two different wrong answers count as unchanged.
+- Repeat agreement compares every pair of available outputs for the same event, clips, subject, recorded revision and model settings. Both the first location and the injury’s side, region and normalized name must agree. Two abstentions agree. Missing historical revision fields can hide changes between runs.
+- Known spending includes all recorded charges, even on partial runs. The mean per run excludes runs with unknown charges. Stage means include logged stages with known costs, combining retries for that stage in each run. A recorded budget refusal can cost zero. These are estimates.
 
 The [six-case reference file](../eval/architecture-c-labels.json) is retrospective. The public export omits the footage, underlying reviewer artifacts and raw responses.

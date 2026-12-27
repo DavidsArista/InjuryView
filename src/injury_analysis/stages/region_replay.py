@@ -149,13 +149,13 @@ def predict_inputs(request: ModelRequest) -> int:
 
 def grade(answer: str, manifest: FrameManifest, *, table: bool, expected: Expectation | None) -> dict:
     """Read one saved answer. An unusable answer counts as a miss, never as missing data."""
-    row = dict(status="completed", reported=False if expected else None, top_region=None, loaded=[],
+    row: dict = dict(status="completed", reported=False if expected else None, top_region=None, loaded=[],
                errors=[], warnings=[], excerpts=[])
     try:
         review = (RegionReview if table else NativeEvidence).model_validate_json(answer)
     except ValidationError as exc:
         return dict(row, status="invalid", errors=[f"Unreadable answer ({exc.error_count()} field errors)."])
-    if table:
+    if isinstance(review, RegionReview):
         row["errors"], row["warnings"] = check_review(review, manifest)
     else:
         # The live tool rejects these. Here they are only recorded, so both prompts are graded alike.
@@ -166,10 +166,10 @@ def grade(answer: str, manifest: FrameManifest, *, table: bool, expected: Expect
 
     def in_window(ids: list[str]) -> bool:
         times = [frames[i].time_s for i in ids if i in frames]
-        return bool(times) and (expected.window is None or any(
-            expected.window[0] <= t <= expected.window[1] for t in times))
+        window = expected.window if expected else None
+        return bool(times) and (window is None or any(window[0] <= t <= window[1] for t in times))
 
-    if table:
+    if isinstance(review, RegionReview):
         row["loaded"] = [f"{r.side} {r.region}" for r in review.rows if r.loaded == "yes"]
         if review.ranking:
             top = review.ranking[0]
@@ -222,12 +222,13 @@ def _ask(client: OpenAI, request: ModelRequest, effort: str, folder: Path, spent
     (folder / "response.json").write_text(json.dumps(response, indent=2) + "\n")
     usage = response.get("usage") or {}
     inputs, outputs = usage.get("input_tokens"), usage.get("output_tokens")
-    known = all(type(n) is int and n >= 0 for n in (inputs, outputs))
+    cost = (_cost(ASTRA_MODEL, inputs, outputs) if type(inputs) is int and type(outputs) is int
+            and min(inputs, outputs) >= 0 else None)
     record = dict(model=ASTRA_MODEL, effort=effort, images=len(request.images), input_tokens=inputs, output_tokens=outputs,
-                  estimated_cost_usd=_cost(ASTRA_MODEL, inputs, outputs) if known else None,
+                  estimated_cost_usd=cost,
                   response_status=response.get("status"), latency_s=round(time.monotonic() - started, 3))
     (folder / "usage.json").write_text(json.dumps(record, indent=2) + "\n")
-    if not known:
+    if cost is None:
         raise RunStopped("Missing token usage. Stopping to protect the budget.")
     return record
 
@@ -285,7 +286,7 @@ def run_region_test(source: Path, output: Path, *, angles: list[str], arms: list
     path = output / "test_config.json"
     if output.exists() and any(output.iterdir()) and not path.is_file():
         raise RunStopped("Use a new folder, or one from an earlier region test.")
-    subjects = None
+    subjects: list[str] = []
     with tempfile.TemporaryDirectory(prefix="region-test-") as temporary:
         frames: dict[bool, VideoLibrary] = {}
         for full in sorted({ARMS[arm][0] for arm in arms}):

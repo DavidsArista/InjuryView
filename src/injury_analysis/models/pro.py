@@ -84,7 +84,7 @@ class ProRouter:
         self.spent = 0.0
         self.muse = muse
         self.astra = astra
-        self.last_usage = None
+        self.last_usage: dict = {}
 
     @classmethod
     def from_env(cls, limit: float, judges_only: bool):
@@ -127,7 +127,7 @@ class ProRouter:
     def _record(self, model: str, usage: dict | None):
         usage = usage or {}
         inputs, outputs = usage.get("input_tokens"), usage.get("output_tokens")
-        if not all(isinstance(n, int) and n >= 0 for n in (inputs, outputs)):
+        if type(inputs) is not int or type(outputs) is not int or min(inputs, outputs) < 0:
             raise RunStopped("Provider did not return token counts. Stopping to protect the budget.")
         cost = _cost(model, inputs, outputs)
         self.spent += cost

@@ -226,7 +226,7 @@ CONTACT_TABLE = (REGION_TABLE.partition("Part 2, ranking.")[0]
 def check_ranking(ranking: Sequence[RegionGuess | LocationGuess], unresolved_share: int, known: Collection[str]) -> list[str]:
     errors = []
     for guess in ranking:
-        if set(guess.frame_ids) - set(known):
+        if set(guess.frame_ids).difference(known):
             errors.append(f"{guess.region} {guess.side} cites unknown frame IDs.")
         if not guess.frame_ids:
             errors.append(f"{guess.region} {guess.side} needs at least one frame ID.")
@@ -252,10 +252,10 @@ def _generic_injury(candidate: InjuryHypothesis) -> bool:
 def check_assessment(mechanism: Mechanism, ranking: list[LocationGuess], injuries: InjuryComparison,
                      known: Collection[str]) -> list[str]:
     errors = []
-    if set(mechanism.frame_ids) - known:
+    if set(mechanism.frame_ids).difference(known):
         errors.append("Mechanism cites unknown frame IDs.")
     for name, phase in mechanism.phases():
-        if set(phase.frame_ids) - known:
+        if set(phase.frame_ids).difference(known):
             errors.append(f"Mechanism {name} cites unknown frame IDs.")
         if phase.visibility == "not_shown" and phase.frame_ids:
             errors.append(f"Mechanism {name} marked not_shown must have empty frame_ids.")
@@ -275,7 +275,7 @@ def check_assessment(mechanism: Mechanism, ranking: list[LocationGuess], injurie
             errors.append(f"Injury {i} needs a specific injury type, not just a location or uncertainty.")
         if pair not in locations:
             errors.append(f"Injury {i} must use a ranked region and side.")
-        if set(candidate.frame_ids) - known:
+        if set(candidate.frame_ids).difference(known):
             errors.append(f"Injury {i} cites unknown frame IDs.")
         key = (*pair, candidate.injury_type.casefold())
         if key in seen:
@@ -288,7 +288,7 @@ def check_review(review: RegionReview | ContactReview, shown: FrameManifest) -> 
     """Structure problems are errors. Medical wording is only a warning, so it never costs a run."""
     errors = []
     known = shown.by_id().keys()
-    counts = Counter((row.region, row.side) for row in review.rows)
+    counts: Counter[tuple[str, str]] = Counter((row.region, row.side) for row in review.rows)
     missing = [pair for pair in ROWS if not counts[pair]]
     if missing:
         errors.append("Missing rows: " + ", ".join(" ".join(p) for p in missing) + ".")
@@ -307,7 +307,7 @@ def check_review(review: RegionReview | ContactReview, shown: FrameManifest) -> 
                 errors.append(f"{label} is hidden. Use cannot_tell for load_type and loaded.")
             elif row.loaded != expected:
                 errors.append(f"{label} with load_type {row.load_type} needs loaded={expected}.")
-        if set(row.frame_ids) - known:
+        if set(row.frame_ids).difference(known):
             errors.append(f"{label} cites unknown frame IDs.")
         if not row.frame_ids and row.visibility != "no":
             errors.append(f"{label} needs at least one frame ID.")

@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Protocol
+from typing import Generic, Protocol, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
@@ -18,13 +18,16 @@ class ImagePayload:
     label: str
 
 
+ResponseT = TypeVar("ResponseT", bound=BaseModel)
+
+
 @dataclass(frozen=True)
-class ModelRequest:
+class ModelRequest(Generic[ResponseT]):
     stage: str
     system: str
     user_text: str
     images: list[ImagePayload]
-    response_model: type[BaseModel]
+    response_model: type[ResponseT]
     manifest: FrameManifest
     reasoning_effort: str | None = None
 
@@ -86,7 +89,7 @@ def _second_look_angle(request: ModelRequest) -> str | None:
     return angles.pop() if len(angles) == 1 else ""
 
 
-def complete_with_retry(adapter: ModelAdapter, request: ModelRequest, validate) -> tuple[BaseModel, list[ModelRequest]]:
+def complete_with_retry(adapter: ModelAdapter, request: ModelRequest[ResponseT], validate) -> tuple[ResponseT, list[ModelRequest]]:
     """Call the model, then retry once if schema or evidence checks fail."""
     attempts: list[ModelRequest] = []
     pending = request
@@ -95,6 +98,8 @@ def complete_with_retry(adapter: ModelAdapter, request: ModelRequest, validate) 
         attempts.append(pending)
         try:
             report = adapter.complete(pending)
+            if not isinstance(report, request.response_model):
+                raise InjuryAnalysisError("Adapter returned an unexpected response type.")
         except RunStopped:
             raise
         except ValidationError as exc:

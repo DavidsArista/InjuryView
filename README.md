@@ -48,7 +48,8 @@ git clone https://github.com/DavidsArista/InjuryView.git
 cd InjuryView
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e ".[dev]"
+python -m pip install uv==0.11.21
+uv sync --locked --extra dev --inexact
 
 python -m injury_analysis make-fixture --output data/fixtures/synthetic.mp4
 python -m injury_analysis native-video --adaptive-finder --judge-policy always --mock \

@@ -121,17 +121,17 @@ def _uncertainty_summary(candidate: CandidateArtifact, judge: JudgeArtifact) -> 
             "The confidence and reasoning below come from the preliminary analysis.",
             "",
         ])
-        for item in preliminary:
-            support = " ".join(link.note for link in item.supporting_evidence) or item.mechanism_description
-            limits = [link.note for link in item.weakening_evidence] + item.unsupported_assumptions
+        for proposal in preliminary:
+            support = " ".join(link.note for link in proposal.supporting_evidence) or proposal.mechanism_description
+            limits = [link.note for link in proposal.weakening_evidence] + proposal.unsupported_assumptions
             lines.extend([
-                f"**{item.name}** · {item.confidence.value} preliminary confidence",
+                f"**{proposal.name}** · {proposal.confidence.value} preliminary confidence",
                 "",
                 f"- Why it came up — {support}",
             ])
             if limits:
                 lines.append(f"- What limits confidence — {' '.join(limits)}")
-            lines.extend([f"- Missing evidence — {' '.join(item.distinguishing_evidence_needed)}", ""])
+            lines.extend([f"- Missing evidence — {' '.join(proposal.distinguishing_evidence_needed)}", ""])
     if not rows and not preliminary:
         lines.extend(["No specific alternative mechanism was proposed.", ""])
     lines.append("See sections 5 and 8 for the frame citations and evidence gaps.")

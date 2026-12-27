@@ -4,7 +4,9 @@ import json
 import math
 import time
 
-from injury_analysis.config import RunConfig, check_adaptive_metadata
+from filelock import FileLock, Timeout
+
+from injury_analysis.config import RunConfig
 from injury_analysis.constants import ASTRA_MODEL, DEFAULT_MUSE_MODEL
 from injury_analysis.errors import RunStopped
 from injury_analysis.models.native import MAX_TURNS, NativeReport, NativeSession
@@ -100,10 +102,10 @@ def _render_details(result: NativeReport, library: VideoLibrary, session: Native
     lines.extend(["## Findings by angle", "", "Each angle has its own playback clock.", ""])
     for clip in library.manifest.clips:
         lines.extend([f"### {clip.clip_id}", ""])
-        for item in result.findings:
-            if frames[item.frame_ids[0]].clip_id == clip.clip_id:
-                lines.extend([f"**{item.verdict.value.replace('_', ' ').capitalize()}** — {item.claim}",
-                              "", item.rationale, "", cite(item.frame_ids), ""])
+        for finding in result.findings:
+            if frames[finding.frame_ids[0]].clip_id == clip.clip_id:
+                lines.extend([f"**{finding.verdict.value.replace('_', ' ').capitalize()}** — {finding.claim}",
+                              "", finding.rationale, "", cite(finding.frame_ids), ""])
     for heading, notes in (("Limitations", result.limitations),
                            ("Rejected assumptions", verdict.rejected_assumptions),
                            ("Unresolved questions", verdict.unresolved_questions),
@@ -120,10 +122,14 @@ def run_native_video(config: RunConfig, effort: str, *, combined: bool = False,
                      preparation_effort: str | None = None, judge_effort: str | None = None,
                      structured_judge: bool = False, subscription: bool = False,
                      sol_finder: bool = False, judge_policy: JudgePolicy | None = None,
-                     resume_judge: bool = False) -> float:
+                     resume_judge: bool = False, raise_total_usd: float | None = None) -> float:
     directory = config.output_dir
     if not config.clips or config.max_frames < len(config.clips) or not math.isfinite(config.max_duration_s):
         raise RunStopped("Provide a finite duration limit and at least one frame per angle.")
+    if raise_total_usd is not None and (
+        not resume_judge or not math.isfinite(raise_total_usd) or raise_total_usd <= config.max_cost_usd
+    ):
+        raise RunStopped("--raise-total-usd requires --resume-judge and a larger, finite total budget.")
     if resume_judge and not sol_finder:
         raise RunStopped("--resume-judge requires --adaptive-finder.")
     if not resume_judge and directory.exists() and (not directory.is_dir() or any(directory.iterdir())):
@@ -140,6 +146,7 @@ def run_native_video(config: RunConfig, effort: str, *, combined: bool = False,
         raise RunStopped("--judge-policy requires --adaptive-finder (alias --sol-finder).")
     if judge_policy == "never" and judge_effort:
         raise RunStopped("--judge-effort cannot be used with --judge-policy never.")
+    session: NativeSession | SubscriptionPlusSession
     if subscription:
         if not a_plus or config.mock:
             raise RunStopped("--subscription requires --a-plus and cannot be combined with --mock.")
@@ -150,7 +157,6 @@ def run_native_video(config: RunConfig, effort: str, *, combined: bool = False,
         session = PlusSession(config, effort, preparation_effort=preparation_effort, judge_effort=judge_effort,
                               structured_judge=structured_judge)
     elif sol_finder:
-        check_adaptive_metadata(config)
         session = AdaptiveSession(config, effort, judge_effort=judge_effort, judge_policy=judge_policy or "auto")
     elif muse_investigator:
         session = MuseSession(config, effort, judge_effort=judge_effort)
@@ -169,7 +175,7 @@ def run_native_video(config: RunConfig, effort: str, *, combined: bool = False,
         settings.update(architecture="muse_investigator", investigator=DEFAULT_MUSE_MODEL,
                         max_turns=2, max_judge_attempts=3, overview_frames=OVERVIEW,
                         focus_frames=FOCUS, extra_frames=EXTRA, max_additional_looks=1)
-    if sol_finder:
+    if isinstance(session, AdaptiveSession):
         settings.update(architecture="adaptive_finder", finder_model=ASTRA_MODEL, finder_effort=FINDER_EFFORT,
                         finder_output_limit=FINDER_OUTPUT_LIMIT,
                         judge_policy=session.judge_policy, max_turns=2, max_finder_attempts=2,
@@ -183,7 +189,7 @@ def run_native_video(config: RunConfig, effort: str, *, combined: bool = False,
         settings.update(provider="codex_chatgpt", subscription=True, sampling="overview_detail_crop",
                         max_cost_usd=None, max_turns=2, max_preparation_turns=2)
     if isinstance(session, AdaptiveSession):
-        return _run_adaptive(session, settings, resume_judge)
+        return _run_adaptive(session, settings, resume_judge, raise_total_usd)
     path = directory / "run_config.json"
     path.write_text(json.dumps(settings, indent=2) + "\n")
     started = time.monotonic()
@@ -211,31 +217,39 @@ def run_native_video(config: RunConfig, effort: str, *, combined: bool = False,
         path.write_text(json.dumps(settings, indent=2) + "\n")
 
 
-def _run_adaptive(session: AdaptiveSession, settings: dict, resume: bool) -> float:
+def _run_adaptive(session: AdaptiveSession, settings: dict, resume: bool, raise_total_usd: float | None) -> float:
     directory = session.config.output_dir
     path = directory / "run_config.json"
     if resume and not path.is_file():
         raise RunStopped("No Architecture C checkpoint found.")
     lock = directory / ".adaptive-running"
     try:
-        lock.touch(exist_ok=False)
-    except FileExistsError:
+        guard = FileLock(lock).acquire(timeout=0)
+    except Timeout:
         raise RunStopped("This run is already in use.") from None
-    try:
+    with guard:
         saved = None
         if resume:
-            settings, saved = verify_resume(session.config, settings)
+            settings, saved = verify_resume(session.config, settings, raise_total_usd)
             session.spent = settings["known_estimated_cost_usd"]
             session.judge_fingerprint = settings["judge_fingerprint"]
-            settings.setdefault("resumptions", []).append(git_version())
+            cap = raise_total_usd if raise_total_usd is not None else session.config.max_cost_usd
+            settings.setdefault("resumptions", []).append(dict(
+                **git_version(), previous_cap_usd=settings["max_cost_usd"], max_cost_usd=cap,
+                prior_spend_usd=session.spent,
+            ))
+            settings["max_cost_usd"] = cap
+            session.config = session.config.model_copy(update={"max_cost_usd": cap})
         else:
             if any(item != lock for item in directory.iterdir()):
                 raise RunStopped("Use a new or empty output directory.")
             settings.update(git_version(), max_rate_limit_retries=1)
             path.write_text(json.dumps(settings, indent=2) + "\n")
         started = time.monotonic()
+        recorded = False
         try:
             library, report = session.run(saved=saved)
+            recorded = True
             settings.update(final_source=report.final_source, judge_reasons=report.judge_reasons,
                             judge_fingerprint=session.judge_fingerprint, judge_error=report.judge_error,
                             evidence_sha256=evidence_hashes(directory))
@@ -251,8 +265,11 @@ def _run_adaptive(session: AdaptiveSession, settings: dict, resume: bool) -> flo
                 settings["status"] = "stopped"
             if session.video_hashes:
                 settings["video_sha256"] = session.video_hashes
-            settings.update(usage_summary(directory))
-            settings["wall_s"] = round(settings.get("wall_s", 0) + time.monotonic() - started, 3)
-            path.write_text(json.dumps(settings, indent=2) + "\n")
-    finally:
-        lock.unlink()
+            usage = usage_summary(directory)
+            # A failed fingerprint check must leave the original cap and checkpoint intact.
+            if not resume or recorded or usage["usage_sha256"] != settings["usage_sha256"]:
+                settings.update(usage)
+                settings["wall_s"] = round(settings.get("wall_s", 0) + time.monotonic() - started, 3)
+                temporary = path.with_suffix(".tmp")
+                temporary.write_text(json.dumps(settings, indent=2) + "\n")
+                temporary.replace(path)

@@ -6,6 +6,7 @@ import json
 import os
 import time
 from dataclasses import replace
+from typing import TypeVar
 
 from openai import OpenAI, OpenAIError
 from pydantic import Field, ValidationError
@@ -72,7 +73,7 @@ def _read(library: VideoLibrary, key: str, count: int, stage: str, *,
     length = clip.duration_s if center is None else min(clip.duration_s, 0.65 if crop else 1.7)
     start = 0 if center is None else max(0, min(center - length / 2, clip.duration_s - length))
     width, height = clip.width, clip.height
-    options = {}
+    options: dict = {}
     if crop:
         # Percentages describe one full frame. Clamp the window inside the original display.
         w, h = max(1, width // 2), max(1, height // 2)
@@ -110,6 +111,9 @@ def _anchors(library: VideoLibrary, scout: Scout) -> dict[str, float]:
     return anchors
 
 
+_MuseAnswer = TypeVar("_MuseAnswer", bound=APIModel)
+
+
 class MuseEnabledSession(NativeSession):
     """Share one spend ledger across Muse requests and the subsequent Astra calls."""
 
@@ -122,7 +126,7 @@ class MuseEnabledSession(NativeSession):
             client = OpenAI(api_key=key, base_url=MUSE_BASE_URL, max_retries=0)
             self.muse = MuseAdapter(DEFAULT_MUSE_MODEL, client=client)
 
-    def _muse_call(self, request: ModelRequest, attempt: int, *, astra_calls: int = 1) -> APIModel:
+    def _muse_call(self, request: ModelRequest[_MuseAnswer], attempt: int, *, astra_calls: int = 1) -> _MuseAnswer:
         text = request.system + request.user_text + json.dumps(request.response_model.model_json_schema())
         estimate = 4096 + len(text.encode()) + sum(8192 + len(i.label.encode()) for i in request.images)
         row = dict(stage=request.stage, provider="muse", model=DEFAULT_MUSE_MODEL, turn=attempt,
@@ -144,14 +148,14 @@ class MuseEnabledSession(NativeSession):
                 result = None
             usage = self.muse.last_usage or {}
             ins, outs = usage.get("input_tokens"), usage.get("output_tokens")
-            if not all(type(n) is int and n >= 0 for n in (ins, outs)):
+            if type(ins) is not int or type(outs) is not int or min(ins, outs) < 0:
                 raise RunStopped("Missing Muse token usage. Stopping to protect the budget.")
             cost = _cost(DEFAULT_MUSE_MODEL, ins, outs)
             self.spent += cost
             row.update(input_tokens=ins, output_tokens=outs, estimated_cost_usd=cost)
             if self.spent > self.config.max_cost_usd:
                 raise RunStopped("Muse usage exceeded the estimated budget.")
-            if result is None:
+            if not isinstance(result, request.response_model):
                 raise InjuryAnalysisError("Return complete JSON matching the requested schema.")
             return result
         finally:

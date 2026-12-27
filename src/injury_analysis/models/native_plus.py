@@ -175,6 +175,8 @@ class PlusSession(MuseEnabledSession):
                     raise RunStopped(f"Invalid preparation plan. {exc}") from exc
                 request = replace(request, user_text=prompt + "\nCorrect the selection. " + str(exc))
 
+        raise RunStopped("No valid preparation plan.")
+
     def prepare(self) -> tuple[VideoLibrary, list[dict]]:
         folder = self.config.output_dir / "preparation"
         folder.mkdir()

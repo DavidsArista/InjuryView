@@ -90,7 +90,7 @@ def _index(manifest: FrameManifest) -> str:
 
 
 def _artifact(reviews, verdict, candidate, manifest, producer, model, fingerprint, comparison):
-    claims = []
+    claims: list[ClaimAssessment] = []
     for review in reviews:
         for finding in review.findings:
             start, end, _ = authoritative_span(0, 0, finding.frame_ids, manifest)
@@ -240,10 +240,10 @@ def run_pro_judges(
         + json_block(CANDIDATE_BLOCK, candidate)
     )
     effort = "low" if config.light else ASTRA_STAGES[STAGE_FINAL]
-    request = ModelRequest(STAGE_FINAL, _FINAL, prompt, images, FinalVerdict, shown, reasoning_effort=effort)
-    assert_safe_prompt(STAGE_FINAL, request.system, request.user_text, video_name)
+    final_request = ModelRequest(STAGE_FINAL, _FINAL, prompt, images, FinalVerdict, shown, reasoning_effort=effort)
+    assert_safe_prompt(STAGE_FINAL, final_request.system, final_request.user_text, video_name)
     logger.info("Running final verdict (%s)", effort)
-    verdict, attempts = complete_with_retry(adapter, request, lambda item: validate_verdict(item, shown))
+    verdict, attempts = complete_with_retry(adapter, final_request, lambda item: validate_verdict(item, shown))
     write_prompts(directory, attempts)
     stages[STAGE_FINAL] = "ran"
     artifact = _artifact(
@@ -253,7 +253,7 @@ def run_pro_judges(
         shown,
         producer,
         model,
-        request_fingerprint(request, producer, model),
+        request_fingerprint(final_request, producer, model),
         comparison,
     )
     return artifact, shown

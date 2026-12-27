@@ -207,3 +207,13 @@ def test_tool_schema_inlines_local_references():
     schema = inline_schema(ObserverReport.model_json_schema())
     assert "$ref" not in json.dumps(schema)
     assert "observations" in schema["properties"]
+
+
+def test_cautious_wording_does_not_hide_a_diagnosis_in_another_clause():
+    from injury_analysis.models.validation import _lint
+
+    for phrase in ("The footage cannot show tissue damage.", "Severity is not visible.", "Would require MRI."):
+        assert not _lint("claim", [phrase])
+    for phrase in ("The hamstring is torn.", "No doubt he tore it.", "No contact and the hamstring is torn.",
+                   "A tear but the player is not visible.", "No visible tear, but surgery is needed."):
+        assert _lint("claim", [phrase])

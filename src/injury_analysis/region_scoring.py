@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from itertools import combinations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -52,6 +53,9 @@ class AssessmentScore:
     side: str | None
     region: str | None
     injury_type: str | None
+    injury_side: str | None
+    injury_region: str | None
+    rankings_disagree: bool | None
     side_correct: bool | None
     region_correct: bool | None
     structure_correct: bool | None
@@ -105,8 +109,9 @@ def assess(answer, ref: Reference) -> AssessmentScore | None:
         return None
     location = next(iter(answer.ranking), None)
     first = next(iter(answer.injuries.ranking), None) if answer.injuries else None
-    if first and (not location or (first.side, first.region) != (location.side, location.region)):
-        raise InjuryAnalysisError("First location and injury disagree.")
+    if first and not any((first.side, first.region) == (g.side, g.region) for g in answer.ranking):
+        raise InjuryAnalysisError("First injury points to an unranked location.")
+    pair = (first.side, first.region) if first else (None, None)
     side, region = (location.side, location.region) if location else (None, None)
     name = first.injury_type if first else None
     side_ok = side == ref.side if ref.side else None
@@ -117,16 +122,22 @@ def assess(answer, ref: Reference) -> AssessmentScore | None:
         structure_ok = any(f" {_words(term)} " in words for term in [ref.structure, *ref.aliases])
     correct = None
     if None not in (side_ok, region_ok, structure_ok):
-        correct = all((side_ok, region_ok, structure_ok))
-    return AssessmentScore(side, region, name, side_ok, region_ok, structure_ok, correct,
-                           location is not None if ref.control else None)
+        correct = pair == (ref.side, ref.region) and structure_ok
+    return AssessmentScore(
+        side=side, region=region, injury_type=name, injury_side=pair[0], injury_region=pair[1],
+        rankings_disagree=pair != (side, region) if first else None,
+        side_correct=side_ok, region_correct=region_ok, structure_correct=structure_ok,
+        first_choice_correct=correct, false_alarm=location is not None if ref.control else None,
+    )
 
 
 def score_regions(directory: Path, annotations: AnnotationSet) -> list[RegionScore]:
     try:
         config = json.loads((directory / "run_config.json").read_text())
+        if not isinstance(config, dict) or type(config.get("mock")) is not bool:
+            raise InjuryAnalysisError("Invalid run configuration or missing mock status.")
         manifest = FrameManifest.model_validate_json((directory / "decision_manifest.json").read_text())
-        hashes = {c.clip_id: c.video_sha256 for c in manifest.clips}
+        hashes = {c.clip_id: c.video_sha256 or "" for c in manifest.clips}
         if not hashes or not all(hashes.values()) or hashes != config.get("video_sha256", hashes):
             raise InjuryAnalysisError("Missing or inconsistent video fingerprints.")
         if config.get("evidence_sha256", {}).get("decision_manifest.json") not in (
@@ -154,14 +165,14 @@ def score_regions(directory: Path, annotations: AnnotationSet) -> list[RegionSco
                     reviewer = ContactReview.model_validate_json(_output_text(response["output"]))
                     if check_review(reviewer, manifest)[0]:
                         raise InjuryAnalysisError("Unvalidated first review in stopped run.")
-        usage = usage_summary(directory)
+        usage = usage_summary(directory, breakdown=True)
         if config.get("usage_sha256", usage["usage_sha256"]) != usage["usage_sha256"]:
             raise InjuryAnalysisError("Saved usage log changed after analysis.")
     except (OSError, KeyError, ValueError, TypeError) as exc:
         raise InjuryAnalysisError(f"Invalid Architecture C artifacts in {directory}: {exc}") from exc
 
     provenance = {key: config.get(key) for key in (
-        "git_commit", "git_dirty", "resumptions", "finder_model", "model", "finder_effort",
+        "architecture", "subjects", "max_frames", "full_size_crops", "git_commit", "git_dirty", "resumptions", "finder_model", "model", "finder_effort",
         "effort", "judge_effort", "judge_policy", "wall_s",
     )}
     provenance.update(usage, video_sha256=hashes)
@@ -190,23 +201,112 @@ def score_regions(directory: Path, annotations: AnnotationSet) -> list[RegionSco
     return rows
 
 
+def _rate(values: list[bool | None]) -> dict:
+    scored = [v for v in values if v is not None]
+    hits = sum(scored)
+    return dict(count=hits, denominator=len(scored), rate=hits / len(scored) if scored else None)
+
+
+def _repeatability(rows: list[RegionScore], stage: str) -> dict:
+    """Pairwise agreement on the first specific pick within comparable repeats."""
+    groups: dict[str, list[tuple]] = {}
+    for row in rows:
+        score = getattr(row, stage)
+        if score is None:
+            continue
+        p = row.provenance
+        key = (row.event_id, list(p["video_sha256"].items()), p["subjects"],
+               p["architecture"], p["model"], p["finder_model"], p["finder_effort"], p["effort"],
+               p["judge_policy"], p["judge_effort"], p["full_size_crops"], p["max_frames"], p["git_commit"])
+        pick = (score.side, score.region, score.injury_side, score.injury_region, _words(score.injury_type or ""))
+        groups.setdefault(json.dumps(key, sort_keys=True), []).append(pick)
+    return _rate([a == b for group in groups.values() for a, b in combinations(group, 2)])
+
+
+def region_totals(rows: list[RegionScore]) -> dict:
+    """Count a run once. Preserve disagreeing annotations in the individual rows."""
+    runs = {r.run: r for r in rows if not r.mock}
+    conflicts = {r.run for r in rows if not r.mock and (
+        r.reference != runs[r.run].reference or r.event_id != runs[r.run].event_id
+    )}
+    unique = [r for r in runs.values() if r.run not in conflicts]
+    totals: dict = dict(runs=len(runs), excluded_mocks=len({r.run for r in rows if r.mock}),
+                        conflicting_labels=sorted(conflicts))
+    for stage in ("reviewer", "judge"):
+        scores = [s for r in unique if (s := getattr(r, stage)) is not None]
+        totals[stage] = dict(
+            available=len(scores), unavailable=len(unique) - len(scores),
+            side=_rate([s.side_correct for s in scores]),
+            region=_rate([s.region_correct for s in scores]),
+            structure=_rate([s.structure_correct for s in scores]),
+            first_choice=_rate([s.first_choice_correct for s in scores]),
+            false_alarm=_rate([s.false_alarm for s in scores]),
+            abstention=_rate([s.region is None for s in scores]),
+            repeatability=_repeatability(unique, stage),
+        )
+    pairs = [(r.reviewer.first_choice_correct, r.judge.first_choice_correct)
+             for r in unique if r.reviewer and r.judge
+             and None not in (r.reviewer.first_choice_correct, r.judge.first_choice_correct)]
+    totals["judge_impact"] = dict(corrected=pairs.count((False, True)), worsened=pairs.count((True, False)),
+                                  unchanged=sum(a == b for a, b in pairs), denominator=len(pairs))
+    costs = [r.provenance["known_estimated_cost_usd"] for r in runs.values() if not r.provenance["unknown_usage"]]
+    cost = dict(known_runs=len(costs), unknown_runs=len(runs) - len(costs),
+                mean_usd=sum(costs) / len(costs) if costs else None,
+                known_spend_usd=sum(r.provenance["known_estimated_cost_usd"] for r in runs.values()))
+    stages = {}
+    for key in ("find_moments", "region_review", "native_judge"):
+        amounts = [v for r in runs.values() if (v := r.provenance["stage_costs_usd"].get(key)) is not None]
+        stages[key] = dict(runs=len(amounts), mean_usd=sum(amounts) / len(amounts) if amounts else None)
+    totals["cost"] = {**cost, "stages": stages}
+    return totals
+
+
 def region_summary(rows: list[RegionScore]) -> str:
     def result(value):
         return "—" if value is None else "yes" if value else "no"
 
-    lines = ["| Run | Event | Stage | First choice | Side | Region | Structure | All three | False alarm |",
-             "|---|---|---|---|---|---|---|---|---|"]
+    def rate(metric):
+        return (f"{metric['count']}/{metric['denominator']} ({metric['rate']:.0%})"
+                if metric["denominator"] else "—")
+
+    def usd(amount):
+        return "—" if amount is None else f"${amount:.4f}"
+
+    lines = ["| Run | Event | Annotator | Stage | Top location | Top injury | Side | Region | Structure | Injury match | False alarm |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
     for row in rows:
         run = row.run + (" (mock)" if row.mock else "")
         for stage, score in (("review", row.reviewer), ("judge", row.judge)):
             if score is None:
-                name = row.judge_status if stage == "judge" else "unavailable"
-                values = [None] * 5
+                location = row.judge_status if stage == "judge" else "unavailable"
+                name = "—"
+                values: list[bool | None] = [None] * 5
             else:
-                name = score.injury_type or score.region or "abstained"
+                location = f"{score.side} {score.region}" if score.region else "abstained"
+                name = f"{score.injury_side} {score.injury_region} / {score.injury_type}" if score.injury_type else "—"
                 values = [score.side_correct, score.region_correct, score.structure_correct,
                           score.first_choice_correct, score.false_alarm]
-            cells = [run, row.event_id, stage, name, *map(result, values)]
+            cells = [run, row.event_id, row.annotator, stage, location, name, *map(result, values)]
             lines.append("| " + " | ".join(" ".join(cell.split()).replace("|", "/") for cell in cells) + " |")
-    lines.append("\n— means unscored. Structure uses the supplied terms. Inspect ambiguous wording manually.")
+    totals = region_totals(rows)
+    lines += ["", f"Architecture C totals · {totals['runs']} runs · {totals['excluded_mocks']} mock runs excluded",
+              f"Conflicting labels excluded from performance scores · {len(totals['conflicting_labels'])}",
+              "", "| Stage | Available | Side | Region | Structure | Injury match | False alarms | Abstentions | Repeat agreement |",
+              "|---|---|---|---|---|---|---|---|---|"]
+    for stage in ("reviewer", "judge"):
+        metrics = totals[stage]
+        available = metrics["available"]
+        cells = [stage, f"{available}/{available + metrics['unavailable']}"]
+        cells += [rate(metrics[k]) for k in ("side", "region", "structure", "first_choice", "false_alarm",
+                                              "abstention", "repeatability")]
+        lines.append("| " + " | ".join(cells) + " |")
+    change, cost = totals["judge_impact"], totals["cost"]
+    lines += ["", f"Judge impact on {change['denominator']} paired injury scores · {change['corrected']} corrected, "
+              f"{change['worsened']} worsened, {change['unchanged']} unchanged",
+              f"Estimated spend · {usd(cost['known_spend_usd'])} known · mean {usd(cost['mean_usd'])} across "
+              f"{cost['known_runs']} fully priced runs · {cost['unknown_runs']} with unknown charges",
+              "Stage means · " + " · ".join(f"{key} {usd(v['mean_usd'])} ({v['runs']} runs)"
+                                             for key, v in cost["stages"].items()),
+              "", "— means unscored. Injury match uses the top injury’s own side, region and structure.",
+              "Structure uses the supplied terms. Inspect ambiguous wording manually."]
     return "\n".join(lines) + "\n"

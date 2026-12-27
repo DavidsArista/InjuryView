@@ -11,7 +11,7 @@ from injury_analysis.errors import InjuryAnalysisError, RunStopped
 from injury_analysis.models.region_table import REGION_TABLE, ROWS, RegionReview, check_review
 from injury_analysis.models.subscription import OBSERVE
 from injury_analysis.stages.region_replay import (
-    ARMS, Expectation, build_request, grade, replay_reads, run_region_test,
+    ARMS, Expectation, grade, replay_reads, run_region_test,
 )
 from injury_analysis.video.native import VideoLibrary
 from injury_analysis.video.synthetic import write_synthetic_video

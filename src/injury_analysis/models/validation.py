@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from typing import TypeVar
 
 from injury_analysis.errors import InjuryAnalysisError
 from injury_analysis.models.schemas import (
@@ -12,30 +13,9 @@ from injury_analysis.models.schemas import (
     MechanismCategory,
     NativeVerdict,
     ObserverReport,
+    ObservationReportBase,
 )
 from injury_analysis.video.frames import FrameManifest
-
-_DIAGNOSTIC_PATTERNS = [
-    re.compile(pattern, re.IGNORECASE)
-    for pattern in (
-        r"\btore\b",
-        r"\btorn\b",
-        r"\bruptures?\b",
-        r"\bruptured\b",
-        r"\bgrades?\s*[0-9]+\b",
-        r"\bdiagnos(?:is|ed|tic|e)\b",
-        r"\bconfirmed\b",
-        r"\btears?\b",
-        r"\bstrains?\b",
-        r"\bseverity\b",
-        r"\bsurgery\b",
-        r"\bMRI\b",
-        r"\bthis confirms\b",
-        r"\btissue damage\b",
-        r"\brecovery time\b",
-        r"\bdefinitely\b",
-    )
-]
 
 
 def validate_observer(report: ObserverReport, manifest: FrameManifest) -> list[str]:
@@ -186,7 +166,10 @@ def authoritative_span(
     return start, end, note
 
 
-def bind_observer(report: ObserverReport, manifest: FrameManifest) -> tuple[ObserverReport, list[str]]:
+_Observed = TypeVar("_Observed", bound=ObservationReportBase)
+
+
+def bind_observer(report: _Observed, manifest: FrameManifest) -> tuple[_Observed, list[str]]:
     notes: list[str] = []
     updated = []
     for observation in report.observations:
@@ -218,19 +201,59 @@ def bind_judge(report: JudgeReport, manifest: FrameManifest) -> tuple[JudgeRepor
     return report.model_copy(update={"claim_assessments": updated}), notes
 
 
-_DENIALS = re.compile(
-    r"\b(?:not|no|never|without|cannot|can't|cant|does not|do not|did not|is not|was not|are not|were not)"
-    r"\b(?:\s+\w+){0,6}\s+\b(?:confirmed|confirms|severity|tears?|strains?|torn|tore|ruptures?|ruptured|"
-    r"diagnos(?:is|ed|tic|e))\b",
+# Terms the diagnostic lint looks for. Kept in one place so the negation rules below
+# cover every term the lint can flag.
+_TERMS = (
+    r"tore", r"torn", r"ruptures?", r"ruptured", r"grades?\s*[0-9]+", r"diagnos(?:is|ed|tic|e)",
+    r"confirmed", r"tears?", r"strains?", r"severity", r"surgery", r"MRI", r"this confirms",
+    r"tissue damage", r"recovery time", r"definitely",
+)
+_DIAGNOSTIC_PATTERNS = [re.compile(rf"\b{term}\b", re.IGNORECASE) for term in _TERMS]
+_DIAGNOSTIC_TERMS = "|".join(_TERMS)
+_NEGATORS = (
+    r"not|no|never|without|cannot|can't|cant|isn't|aren't|wasn't|weren't|doesn't|don't|didn't|"
+    r"neither|nor|none|nothing|unable|lacks?|lacking|insufficient|beyond"
+)
+# A negation reaches at most four words and never past a comma or a conjunction, so
+# "no contact and the hamstring is torn" is still flagged.
+_CLAUSE_WORD = r"\s+(?!(?:and|but|while|although|though|yet|so|because|doubt|question|doubting|only)\b)[\w/-]+"
+# "cannot show tissue damage", "no visible tear", "without a confirmed ..."
+_NEGATED_BEFORE = re.compile(
+    rf"\b(?:{_NEGATORS})\b(?:{_CLAUSE_WORD}){{0,4}}?\s+\b(?:{_DIAGNOSTIC_TERMS})\b",
     re.IGNORECASE,
 )
+# "tissue damage cannot be determined", "severity is not visible", "a tear was not seen".
+# Requires a verb before the negation so "torn, not strained" is still flagged.
+_NEGATED_AFTER = re.compile(
+    rf"\b(?:{_DIAGNOSTIC_TERMS})\b\s+"
+    r"(?:cannot|can't|could\s+not|is\s+not|are\s+not|was\s+not|were\s+not|isn't|aren't|"
+    r"wasn't|weren't|would\s+not|will\s+not|is\s+never|remains?\s+(?:unknown|unclear|undetermined))\b",
+    re.IGNORECASE,
+)
+# "would require MRI", "needs imaging or a diagnosis to ..." describe what video cannot do.
+_REQUIRES_OUTSIDE_EVIDENCE = re.compile(
+    r"\b(?:requires?|required|needs?|needed|would\s+need)\b(?:\s+[\w/-]+){0,3}?\s+"
+    r"\b(?:MRI|imaging|diagnos(?:is|tic|e)|clinical)\b",
+    re.IGNORECASE,
+)
+
+
+def strip_negated_terms(text: str) -> str:
+    """Remove phrases where a diagnostic term is denied or deferred, so the lint only sees assertions.
+
+    Models that follow the instructions write cautious sentences such as "video cannot show
+    tissue damage". Those must not trigger a retry; "the hamstring is torn" must.
+    """
+    cleaned = _REQUIRES_OUTSIDE_EVIDENCE.sub(" ", text)
+    cleaned = _NEGATED_BEFORE.sub(" ", cleaned)
+    cleaned = _NEGATED_AFTER.sub(" ", cleaned)
+    return re.sub(r"\bunconfirmed\b", " ", cleaned, flags=re.IGNORECASE)
 
 
 def _lint(label: str, texts: list[str]) -> list[str]:
     errors: list[str] = []
     for text in texts:
-        cleaned = _DENIALS.sub(" ", text)
-        cleaned = re.sub(r"\bunconfirmed\b", " ", cleaned, flags=re.IGNORECASE)
+        cleaned = strip_negated_terms(text)
         for pattern in _DIAGNOSTIC_PATTERNS:
             if pattern.search(cleaned):
                 errors.append(

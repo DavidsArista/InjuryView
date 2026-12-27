@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,7 +32,7 @@ from injury_analysis.models.schemas import (
     SecondLookArtifact,
 )
 from injury_analysis.video.frames import FrameManifest
-from injury_analysis.region_scoring import Reference, RegionScore, region_summary, score_regions
+from injury_analysis.region_scoring import Reference, RegionScore, region_summary, region_totals, score_regions
 
 _FRAME_REFERENCE = re.compile(r"\b[fr]\d{3,}\b")
 
@@ -119,11 +120,22 @@ def load_annotations(path: Path) -> AnnotationSet:
         raise InjuryAnalysisError(f"Could not read labels from {path}: {exc}") from exc
 
 
-def score_runs(run_dirs: list[Path], annotations: AnnotationSet) -> tuple[list[AngleScore], list[RunScore | RegionScore]]:
+def score_runs(run_dirs: list[Path], annotations: AnnotationSet, *, errors: list[str] | None = None) -> tuple[list[AngleScore], list[RunScore | RegionScore]]:
     angle_rows: list[AngleScore] = []
     run_rows: list[RunScore | RegionScore] = []
-    for run_dir in run_dirs:
-        angles, runs = score_run(run_dir, annotations)
+    paths = list(dict.fromkeys(path.resolve() for path in run_dirs))
+    names = Counter(path.name for path in paths)
+    for index, run_dir in enumerate(paths, 1):
+        try:
+            angles, runs = score_run(run_dir, annotations)
+        except (InjuryAnalysisError, OSError, ValueError, KeyError, TypeError) as exc:
+            if errors is None:
+                raise
+            errors.append(f"{run_dir.name}: {exc}")
+            continue
+        if names[run_dir.name] > 1:
+            for row in [*angles, *runs]:
+                row.run = f"{run_dir.name} [{index}]"
         angle_rows.extend(angles)
         run_rows.extend(runs)
     return angle_rows, run_rows
@@ -140,7 +152,7 @@ _REQUIRED = (
 
 def score_run(run_dir: Path, annotations: AnnotationSet) -> tuple[list[AngleScore], list[RunScore | RegionScore]]:
     if (run_dir / "region_report.json").exists() or (run_dir / "judge_decision.json").exists():
-        return [], score_regions(run_dir, annotations)
+        return [], [*score_regions(run_dir, annotations)]
     missing = [name for name in _REQUIRED if not (run_dir / name).is_file()]
     if missing:
         raise InjuryAnalysisError(f"{run_dir} is not a finished run. Missing: {', '.join(missing)}")
@@ -253,11 +265,17 @@ def summarize(angle_rows: list[AngleScore], run_rows: list[RunScore | RegionScor
     return "\n".join(lines) + "\n" + ("\n" + region_summary(regions) if regions else "")
 
 
-def write_scores(path: Path, angle_rows: list[AngleScore], run_rows: list[RunScore | RegionScore]) -> None:
-    payload = {
+def write_scores(path: Path, angle_rows: list[AngleScore], run_rows: list[RunScore | RegionScore], *,
+                 errors: list[str] | None = None) -> None:
+    payload: dict = {
         "angles": [asdict(row) for row in angle_rows],
         "runs": [asdict(row) for row in run_rows],
     }
+    regions = [row for row in run_rows if isinstance(row, RegionScore)]
+    if regions:
+        payload["region_totals"] = region_totals(regions)
+    if errors:
+        payload["errors"] = errors
     path.write_text(json.dumps(payload, indent=2) + "\n")
 
 

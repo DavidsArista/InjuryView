@@ -25,6 +25,34 @@ from injury_analysis.stages.region_replay import ARMS, Expectation, run_region_t
 from injury_analysis.video.synthetic import write_synthetic_video
 
 
+def _player_options(parser: argparse.ArgumentParser) -> None:
+    group = parser.add_argument_group("Player identification (use instead of --subject)")
+    group.add_argument("--player-number", choices=range(100), type=int, metavar="0-99")
+    colors = "white black red blue navy green orange gold yellow purple brown gray grey silver pink maroon teal tan dark light".split()
+    for item in ("jersey", "pants", "helmet"):
+        group.add_argument(f"--{item}-color", choices=colors, type=str.lower)
+    group.add_argument("--position", type=str.upper,
+                       choices="QB RB WR TE OL DL LB DB DE CB SAFETY KICKER PUNTER DEFENDER RECEIVER".split())
+    group.add_argument("--screen-position", choices=("left", "middle", "right", "top", "bottom"),
+                       help="Initial position in the frame")
+
+
+def _subjects(args: argparse.Namespace) -> list[str]:
+    parts = [args.position or "Player"]
+    if args.player_number is not None:
+        parts.append(str(args.player_number))
+    for item in ("jersey", "pants", "helmet"):
+        if color := getattr(args, f"{item}_color"):
+            parts.append(f"{color} {item}")
+    if args.screen_position:
+        parts.append(f"initially on screen {args.screen_position}")
+    if len(parts) == 1 and not args.position:
+        return args.subject or []
+    if args.subject:
+        raise InjuryAnalysisError("Use either structured player fields or --subject.")
+    return [" ".join(parts)]
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="injury_analysis",
@@ -136,6 +164,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     native = subparsers.add_parser("native-video", help="Let Astra inspect silent local clips using video_read")
+    native.add_argument("--raise-total-usd", type=float, help="Explicit new total cap for --resume-judge, including prior spend")
     native.add_argument("--resume-judge", action="store_true",
                         help="Resume a partial Architecture C judge using the same arguments and total budget")
     native.add_argument("--video", required=True, action="append", type=Path)
@@ -204,6 +233,8 @@ def build_parser() -> argparse.ArgumentParser:
     fixture.add_argument("--duration", type=float, default=2.0)
     fixture.add_argument("--fps", default="30")
     fixture.add_argument("--size", default="320x240")
+    _player_options(analyze)
+    _player_options(native)
     return parser
 
 
@@ -290,7 +321,7 @@ def main(argv: list[str] | None = None) -> int:
                 clips=[ClipSpec(video_path=p, label=name) for p, name in zip(args.video, labels, strict=True)],
                 max_duration_s=args.max_duration, max_frames=args.max_frames,
                 max_cost_usd=5.0 if args.max_cost_usd is None else args.max_cost_usd,
-                subjects=args.subject or [], mock=args.mock, full_size_crops=args.full_size_crops,
+                subjects=_subjects(args), mock=args.mock, full_size_crops=args.full_size_crops,
             )
             effort = args.effort or ("medium" if args.combined else "high")
             spent = run_native_video(config, effort, combined=args.combined,
@@ -298,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
                                      preparation_effort=args.preparation_effort, judge_effort=args.judge_effort,
                                      structured_judge=args.structured_judge, subscription=subscription,
                                      sol_finder=args.sol_finder, judge_policy=args.judge_policy,
-                                     resume_judge=args.resume_judge)
+                                     resume_judge=args.resume_judge, raise_total_usd=args.raise_total_usd)
             report = config.output_dir / "report.md"
             print(report.read_text().removeprefix("# "))
             if args.resume_judge:
@@ -338,7 +369,7 @@ def main(argv: list[str] | None = None) -> int:
             frames_per_sheet=args.frames_per_sheet,
             sheet_columns=args.sheet_columns,
             stage_images=args.stage_images,
-            subjects=args.subject or [],
+            subjects=_subjects(args),
             second_look=args.second_look,
             review_max_frames=args.review_max_frames,
         )
@@ -349,7 +380,7 @@ def main(argv: list[str] | None = None) -> int:
     except InjuryAnalysisError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    if config.pro and not config.mock:
+    if config.pro and not config.mock and hasattr(result.adapter, "spent"):
         print(f"Estimated API spend for this invocation: ${result.adapter.spent:.4f}")
     print(result.report_path)
     return 0
@@ -357,9 +388,14 @@ def main(argv: list[str] | None = None) -> int:
 
 def _score(args) -> int:
     annotations = load_annotations(args.annotations)
-    angle_rows, run_rows = score_runs(list(args.runs), annotations)
+    errors: list[str] = []
+    angle_rows, run_rows = score_runs(list(args.runs), annotations, errors=errors)
+    for error in errors:
+        print(f"error: {error}", file=sys.stderr)
+    if errors and not run_rows:
+        return 2
     if args.output is not None:
-        write_scores(args.output, angle_rows, run_rows)
+        write_scores(args.output, angle_rows, run_rows, errors=errors)
     print(summarize(angle_rows, run_rows), end="")
-    return 0
+    return 2 if errors else 0
 

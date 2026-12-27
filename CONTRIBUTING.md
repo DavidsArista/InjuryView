@@ -10,12 +10,17 @@ For evaluation feedback, distinguish a missed frame, an incorrect observation, a
 
 ## Check a change
 
-Install the development dependencies from the repository root and run the offline suite.
+Use the activated virtual environment from the quickstart. From the repository root, install the locked dependencies and run the same checks as CI.
 
 ```bash
-python -m pip install -e ".[dev]"
+python -m pip install uv==0.11.21
+uv sync --locked --extra dev --inexact
+ruff check src tests
+mypy
 python -m pytest -q
 ```
+
+When changing dependencies in `pyproject.toml`, run `uv lock` and review the changes to `uv.lock`. The quickstart uses `--inexact` to keep uv itself installed in the virtual environment. CI starts with a fresh environment.
 
 The suite uses FFmpeg and ffprobe. Tests isolate provider credentials and block network connections. Add a focused test for a behavior change, especially changes to timestamps, frame selection, judge inputs or budget checks. For documentation changes, check relative links and run the offline demo.
 

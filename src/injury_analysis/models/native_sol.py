@@ -174,7 +174,7 @@ def _take(library: VideoLibrary, reads: list[dict]) -> None:
 
 def _overview(library: VideoLibrary, fps: float, limit: int, name: str) -> list[dict]:
     total = sum(clip.duration_s for clip in library.sources.values())
-    reads = [dict(name=f"{name}-{key}", key=key, start=0.0, end=clip.duration_s, crop=None,
+    reads: list[dict] = [dict(name=f"{name}-{key}", key=key, start=0.0, end=clip.duration_s, crop=None,
                   size=_fit(clip.width, clip.height, PREVIEW_SIDE), fps=min(fps, limit / total))
              for key, clip in library.sources.items()]
     while sum(map(_count, reads)) > max(limit, len(reads)):
@@ -185,7 +185,8 @@ def _overview(library: VideoLibrary, fps: float, limit: int, name: str) -> list[
 
 def check_plan(plan: MomentPlan, previews: VideoLibrary) -> list[str]:
     frames = previews.manifest.by_id()
-    errors, counts = [], Counter()
+    errors: list[str] = []
+    counts: Counter[str] = Counter()
     expected = set(range(1, len(plan.hypotheses) + 1))
     covered = set()
     for number, moment in enumerate(plan.moments, 1):
@@ -198,7 +199,7 @@ def check_plan(plan: MomentPlan, previews: VideoLibrary) -> list[str]:
             continue
         counts[start.clip_id] += 1
         if moment.kind in ("lead_up", "contact") or moment.peak_frame_id is not None:
-            peak = frames.get(moment.peak_frame_id)
+            peak = frames.get(moment.peak_frame_id or "")
             if not peak or peak.clip_id != start.clip_id or not start.time_s <= peak.time_s <= end.time_s:
                 errors.append(f"Moment {number} needs a peak frame inside its interval on the same angle.")
         elif moment.focus is not None:
@@ -223,13 +224,14 @@ def plan_reads(plan: MomentPlan, previews: VideoLibrary, library: VideoLibrary) 
     keys = {clip.clip_id: key for key, clip in library.sources.items()}
     # Keep every angle visible even when the preliminary hypotheses miss the event.
     overview = _overview(library, OVERVIEW_FPS, library.limit // 4, "overview")
-    crops, moments = [], []
+    crops: list[dict] = []
+    moments: list[dict] = []
     for number, moment in enumerate(plan.moments, 1):
         first, last = frames[moment.start_frame_id], frames[moment.end_frame_id]
         key = keys[first.clip_id]
         clip = library.sources[key]
         start, end = max(0.0, first.time_s - MARGIN_S), min(clip.duration_s, last.time_s + MARGIN_S)
-        record = dict(number=number, angle=first.clip_id, kind=moment.kind, start_s=start, end_s=end,
+        record: dict = dict(number=number, angle=first.clip_id, kind=moment.kind, start_s=start, end_s=end,
                       hypothesis_ids=moment.hypothesis_ids,
                       preview_frames=[moment.start_frame_id, moment.end_frame_id], seen=moment.seen,
                       peak_frame_id=moment.peak_frame_id, crops={}, windows={}, output_sizes={})
@@ -289,8 +291,8 @@ def plan_reads(plan: MomentPlan, previews: VideoLibrary, library: VideoLibrary) 
         for read in others or spare or crops:
             read["fps"] *= 0.95
     for read in crops:
-        moment = moments[int(read["name"].split("-")[1]) - 1]
-        moment.setdefault("frames_per_second", {})[read["name"].split("-")[2]] = round(read["fps"], 2)
+        target = moments[int(read["name"].split("-")[1]) - 1]
+        target.setdefault("frames_per_second", {})[read["name"].split("-")[2]] = round(read["fps"], 2)
     return overview + crops, moments
 
 
@@ -426,7 +428,7 @@ class AdaptiveSession(NativeSession):
                 raise InjuryAnalysisError("Saved judge request changed. Check frame contents and prompt version.")
             self.judge_fingerprint = fingerprint
         (self.config.output_dir / f"{stage}_prompt.txt").write_text(render_prompt_log(request))
-        payload = dict(_astra_input(request, effort), model=model)
+        payload: dict = dict(_astra_input(request, effort), model=model)
         for attempt in (1, 2):
             text = self._send(payload, stage, attempt, len(images), library)
             try:
@@ -464,10 +466,14 @@ class AdaptiveSession(NativeSession):
         raise AssertionError("unreachable")
 
     def _send_once(self, payload: dict, stage: str, attempt: int, images: int, retry: int) -> str:
+        if self.client is None:
+            raise RunStopped("No live client configured.")
         directory, model = self.config.output_dir, payload["model"]
         limit = FINDER_OUTPUT_LIMIT if stage == "find_moments" else OUTPUT_LIMIT
         row = dict(stage=stage, turn=attempt, rate_limit_retry=retry, provider="openai", model=model, effort=payload["reasoning"]["effort"],
                    images=images, generation_started=False, estimated_cost_usd=0)
+        marker = directory / ".judge-in-flight"
+        marked = False
         started = time.monotonic()
         try:
             count = self.client.responses.input_tokens.count(**payload).input_tokens
@@ -481,6 +487,10 @@ class AdaptiveSession(NativeSession):
             if self.spent + _cost(model, count + 512, limit) + later > self.config.max_cost_usd:
                 raise RunStopped(f"Stopped before {stage} at ${self.spent:.4f} estimated spend. "
                                  "Insufficient budget for the remaining calls.")
+            # A process lock cannot tell us whether a killed process already sent a billable request.
+            if stage == "native_judge":
+                marker.touch(exist_ok=False)
+                marked = True
             row.update(generation_started=True, estimated_cost_usd=None)
             response = self.client.responses.with_raw_response.create(
                 **payload, store=False, max_output_tokens=limit).http_response.json()
@@ -490,7 +500,7 @@ class AdaptiveSession(NativeSession):
             row["response_model"] = response.get("model", model)
             usage = response.get("usage") or {}
             inputs, outputs = usage.get("input_tokens"), usage.get("output_tokens")
-            if not all(type(n) is int and n >= 0 for n in (inputs, outputs)):
+            if type(inputs) is not int or type(outputs) is not int or min(inputs, outputs) < 0:
                 raise RunStopped("Missing token usage. Stopping to protect the budget.")
             cost = _cost(model, inputs, outputs)
             self.spent += cost
@@ -511,6 +521,8 @@ class AdaptiveSession(NativeSession):
             row["latency_s"] = round(time.monotonic() - started, 3)
             with (directory / "usage.jsonl").open("a") as handle:
                 handle.write(json.dumps(row) + "\n")
+            if marked and row["estimated_cost_usd"] is not None:
+                marker.unlink()
 
 
 def _fixture(stage: str, library: VideoLibrary) -> dict:

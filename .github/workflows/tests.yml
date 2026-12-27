@@ -25,12 +25,19 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
+          cache-dependency-path: uv.lock
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
           ffprobe -version
-          python -m pip install -e '.[dev]'
+          python -m pip install uv==0.11.21
+          uv sync --locked --extra dev --python "$(command -v python)"
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Check source and tests
+        run: |
+          ruff check src tests
+          mypy
       - name: Run offline tests
         run: python -m pytest -q
       - name: Check the README demo

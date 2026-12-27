@@ -102,7 +102,7 @@ def _render_sheet(
     canvas.save(destination, format="JPEG", quality=85)
 
 
-def _font(size: int) -> ImageFont.ImageFont:
+def _font(size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
     try:
         return ImageFont.load_default(size=size)
     except TypeError:

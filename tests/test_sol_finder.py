@@ -559,6 +559,7 @@ def test_transient_429_and_unknown_cost(tmp_path, video, monkeypatch):
     config = json.loads((out / "run_config.json").read_text())
     assert config["status"] == "partial" and config["unknown_usage"]
     assert _run(video, out, "--resume-judge") == 2
+    assert _run(video, out, "--resume-judge", "--raise-total-usd", "7") == 2
     assert len(sent) == 3
 
 
@@ -673,3 +674,150 @@ def test_do_not_credit_second_rank_or_wrong_side(tmp_path, video, monkeypatch):
     row = _score_case(tmp_path, out, video, dict(side="right", region="ankle_foot", structure="Lateral ankle"))
     assert row["reviewer"]["structure_correct"] and not row["reviewer"]["first_choice_correct"]
     assert row["judge"]["structure_correct"] is False
+
+
+def test_resume_total_increase_and_interrupted_locks(tmp_path, video, monkeypatch):
+    from filelock import FileLock
+
+    sent = _install(monkeypatch)
+    out = tmp_path / "budget"
+    original = ("--max-cost-usd", "1.15")
+    assert _run(video, out, *original) == 2
+    first = (out / "first_review.json").read_bytes()
+    prior = (out / "usage.jsonl").read_bytes()
+    resume = (*original, "--resume-judge", "--raise-total-usd")
+    for invalid in ("1", "1.15", "nan", "inf"):
+        assert _run(video, out, *resume, invalid) == 2
+    checkpoint = (out / "run_config.json").read_bytes()
+    frame = out / "frames/f001.jpg"
+    original_frame = frame.read_bytes()
+    frame.write_bytes(original_frame + b" ")
+    assert _run(video, out, *resume, "2") == 2
+    assert (out / "run_config.json").read_bytes() == checkpoint
+    frame.write_bytes(original_frame)
+    lock = out / ".adaptive-running"
+    with FileLock(lock):
+        assert _run(video, out, *resume, "2") == 2
+    marker = out / ".judge-in-flight"
+    marker.touch()
+    assert _run(video, out, *resume, "2") == 2
+    marker.unlink()
+    assert len(sent) == 2 and (out / "usage.jsonl").read_bytes() == prior
+    lock.touch()  # Stale file left by a dead process, no lock owner.
+    assert _run(video, out, *resume, "2") == 0
+    assert len(sent) == 3 and sent[-1]["text"]["format"]["name"] == "native_judge"
+    assert (out / "first_review.json").read_bytes() == first
+    assert (out / "usage.jsonl").read_bytes().startswith(prior)
+    config = json.loads((out / "run_config.json").read_text())
+    assert config["known_estimated_cost_usd"] == pytest.approx(.72)
+    assert config["max_cost_usd"] == 2
+    assert config["resumptions"][-1]["previous_cap_usd"] == 1.15
+    assert config["resumptions"][-1]["prior_spend_usd"] == pytest.approx(.48)
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("mode", [("analyze",), ("native-video",), ("native-video", "--a-plus"),
+                                   ("native-video", "--adaptive-finder")])
+@pytest.mark.parametrize("flag,text", [
+    ("--subject", "Aaron Rodgers, Jets"), ("--subject", "QB with a left ankle ACL sprain"),
+    ("--subject", "Player 14 holding his left side"), ("--label", "left_ankle"),
+])
+def test_identification_guard_for_every_mode(tmp_path, video, mode, flag, text):
+    out = tmp_path / "blocked"
+    window = ["--clip-window", "0-1"] if mode[0] == "analyze" and flag == "--label" else []
+    assert main([*mode, "--mock", "--video", str(video), "--output", str(out), flag, text, *window]) == 2
+    assert not out.exists()
+
+
+def test_structured_identification(tmp_path, video):
+    out = tmp_path / "structured"
+    args = ["native-video", "--adaptive-finder", "--mock", "--video", str(video), "--output", str(out),
+            "--player-number", "0", "--jersey-color", "White", "--pants-color", "blue",
+            "--helmet-color", "silver", "--position", "qb", "--screen-position", "left"]
+    assert main([*args, "--subject", "Player 9"]) == 2
+    assert main(args) == 0
+    assert json.loads((out / "run_config.json").read_text())["subjects"] == [
+        "QB 0 white jersey blue pants silver helmet initially on screen left"
+    ]
+
+
+def test_split_location_and_injury_rankings_in_batch(tmp_path, video, monkeypatch, capsys):
+    split = _table(ranking=[_guess("knee", "right", 40), _guess(share=20)])
+    sent = _install(monkeypatch, table=[split, _table()])
+    a, b, mock = (tmp_path / name for name in ("a", "b", "mock"))
+    assert _run(video, a) == _run(video, b) == _run(video, mock, "--mock") == 0
+    ref = dict(side="left", region="ankle_foot", structure="lateral ankle")
+    score = _score_case(tmp_path, a, video, ref)["reviewer"]
+    assert score["rankings_disagree"] and score["first_choice_correct"]
+    assert not score["side_correct"] and not score["region_correct"]
+    assert (score["injury_side"], score["injury_region"]) == ("left", "ankle_foot")
+    wrong = _score_case(tmp_path, a, video, {**ref, "side": "right", "region": "knee"})["reviewer"]
+    assert wrong["side_correct"] and wrong["region_correct"] and not wrong["first_choice_correct"]
+    labels = tmp_path / "annotations.json"
+    events = json.loads(labels.read_text())["events"]
+    events[0]["reference"] = ref
+    events.append(dict(events[0], annotator="B"))
+    labels.write_text(json.dumps(dict(events=events)))
+    output = tmp_path / "batch.json"
+    args = ["score", "--annotations", str(labels), "--output", str(output),
+            "--runs", str(a), str(b), str(mock), str(a)]
+    assert main(args) == 0
+    data = json.loads(output.read_text())
+    totals = data["region_totals"]
+    assert len(data["runs"]) == 6 and totals["runs"] == 2 and totals["excluded_mocks"] == 1
+    assert totals["reviewer"]["region"] == dict(count=1, denominator=2, rate=.5)
+    assert totals["reviewer"]["first_choice"]["rate"] == 1
+    assert totals["reviewer"]["repeatability"]["rate"] == 0
+    assert totals["judge"]["repeatability"]["rate"] == 1
+    assert totals["judge_impact"] == dict(corrected=0, worsened=0, unchanged=2, denominator=2)
+    assert totals["cost"]["known_spend_usd"] == pytest.approx(1.44)
+    assert totals["cost"]["stages"]["native_judge"]["mean_usd"] == pytest.approx(.24)
+    assert "1/2 (50%)" in capsys.readouterr().out
+    assert main([*args, str(tmp_path / "missing")]) == 2
+    partial = json.loads(output.read_text())
+    assert partial["region_totals"] == totals and len(partial["errors"]) == 1
+    assert len(sent) == 6
+
+
+def test_control_abstention_conflicts_and_missing_judge_cost(tmp_path, video, monkeypatch):
+    _install(monkeypatch, table=[_table(ranking=[], unresolved_share=100,
+                                         injuries=_comparison(ranking=[], preference="no_location"))],
+             verdict=[_verdict(), 500])
+    out = tmp_path / "abstain"
+    assert _run(video, out, "--judge-policy", "always") == 0
+    _score_case(tmp_path, out, video, dict(control=True))
+    scores = tmp_path / "scores.json"
+    totals = json.loads(scores.read_text())["region_totals"]
+    assert totals["reviewer"]["abstention"]["rate"] == 1
+    assert totals["reviewer"]["false_alarm"]["rate"] == 0
+    assert totals["judge"]["false_alarm"]["rate"] == 1
+    assert totals["judge_impact"]["denominator"] == 0
+    labels = tmp_path / "annotations.json"
+    events = json.loads(labels.read_text())["events"]
+    events.append(dict(events[0], annotator="B", reference=dict(side="left")))
+    labels.write_text(json.dumps(dict(events=events)))
+    assert main(["score", "--runs", str(out), "--annotations", str(labels), "--output", str(scores)]) == 0
+    totals = json.loads(scores.read_text())["region_totals"]
+    assert totals["conflicting_labels"] == ["abstain"]
+    assert totals["judge"]["false_alarm"]["rate"] is None
+    assert totals["cost"]["known_runs"] == 1
+    out = tmp_path / "partial"
+    assert _run(video, out, "--judge-policy", "always") == 2
+    _score_case(tmp_path, out, video, dict(control=True))
+    totals = json.loads(scores.read_text())["region_totals"]
+    assert totals["judge"]["unavailable"] == totals["cost"]["unknown_runs"] == 1
+    assert totals["cost"]["mean_usd"] is None
+    assert totals["cost"]["known_spend_usd"] == pytest.approx(.48)
+
+
+def test_judge_corrected_and_worsened_pairs(tmp_path, video, monkeypatch):
+    other = _comparison(ranking=[_injury("Contusion")])
+    _install(monkeypatch, table=[_table(injuries=other), _table()], verdict=[_verdict(), _verdict(injuries=other)])
+    a, b = tmp_path / "better", tmp_path / "worse"
+    assert _run(video, a) == _run(video, b) == 0
+    _score_case(tmp_path, a, video, dict(side="left", region="ankle_foot", structure="lateral ankle"))
+    scores = tmp_path / "scores.json"
+    assert main(["score", "--runs", str(a), str(b), "--annotations", str(tmp_path / "annotations.json"),
+                 "--output", str(scores)]) == 0
+    impact = json.loads(scores.read_text())["region_totals"]["judge_impact"]
+    assert impact == dict(corrected=1, worsened=1, unchanged=0, denominator=2)

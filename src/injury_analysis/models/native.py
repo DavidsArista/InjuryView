@@ -239,6 +239,8 @@ class NativeSession:
                              "Insufficient budget for the next turn.")
 
     def _generate(self, payload: dict, turn: int, library: VideoLibrary, stage: str) -> list[dict]:
+        if self.client is None:
+            raise RunStopped("No live client configured.")
         responses = self.client.responses
         started = time.monotonic()
         row = dict(stage=stage, turn=turn, provider="openai", model=ASTRA_MODEL,
@@ -265,7 +267,7 @@ class NativeSession:
             ).http_response.json()
             usage = response.get("usage") or {}
             inputs, outputs = usage.get("input_tokens"), usage.get("output_tokens")
-            if not all(type(n) is int and n >= 0 for n in (inputs, outputs)):
+            if type(inputs) is not int or type(outputs) is not int or min(inputs, outputs) < 0:
                 raise RunStopped("Missing token usage. Stopping to protect the budget.")
             cost = _cost(ASTRA_MODEL, inputs, outputs)
             self.spent += cost
@@ -382,7 +384,7 @@ def _fixture(turn: int, library: VideoLibrary, *, combined: bool = True) -> list
     if turn <= 2:
         calls = []
         for key, clip in library.sources.items():
-            call = dict(execution="client", video_id=key, call_id=f"mock-{turn}-{key}")
+            call: dict = dict(execution="client", video_id=key, call_id=f"mock-{turn}-{key}")
             if turn == 1:
                 call.update(type="video_metadata_call")
             else:

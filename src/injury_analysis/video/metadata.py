@@ -217,12 +217,16 @@ def _parse_rate(raw: str) -> float:
 def _optional_float(value: object) -> float | None:
     if value in (None, "", "N/A"):
         return None
+    if not isinstance(value, (int, float, str)):
+        raise InjuryAnalysisError("Invalid numeric video metadata")
     return float(value)
 
 
 def _optional_int(value: object) -> int | None:
     if value in (None, "", "N/A"):
         return None
+    if not isinstance(value, (int, float, str)):
+        raise InjuryAnalysisError("Invalid integer video metadata")
     return int(value)
 
 

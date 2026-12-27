@@ -1,3 +1,5 @@
+from typing import Final
+
 DISCLAIMER = (
     "This report describes visible movement and possible mechanisms. "
     "It is not a medical diagnosis. Video alone cannot confirm a specific injury, "
@@ -8,7 +10,7 @@ DEFAULT_MODEL = "claude-sonnet-4-5"
 DEFAULT_OPENAI_MODEL = "gpt-4.1"
 DEFAULT_MUSE_MODEL = "muse-spark-1.3"
 MUSE_BASE_URL = "https://api.meta.ai/v1"
-TIMESTAMP_AUTHORITY = "video_presentation_timestamp"
+TIMESTAMP_AUTHORITY: Final = "video_presentation_timestamp"
 
 ASTRA_MODEL = "gpt-6.3-astra"
 SOL_MODEL = "gpt-6.2-sol"
