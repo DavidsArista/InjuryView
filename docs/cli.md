@@ -45,6 +45,12 @@ data/raw/caleb_williams_injury.mp4
 
 The analyzer is not told a public injury outcome, and it is not given a preferred mechanism for that clip.
 
+## Offline evaluation
+
+From the repository root, run `python -m injury_analysis benchmark --offline` to verify the public first choices, labels and accounting. Run `python -m injury_analysis ablate --offline` to compare observed and simulated judge policies on the same five completed pairs. Use `--json` with `ablate` for per-event results. Both commands accept `--eval-dir PATH` and exit with status 2 on a fixture mismatch. See the [comparison method](evaluation.md#judge-policy-comparison).
+
+The historical `region-test` free-text grader looks for affirmative loading, the target side and the body region in one clause. It excludes common negations and still needs manual review for unusual phrasing.
+
 ## Requirements
 
 Use a new or empty output directory. To reuse an `analyze` run, pass `--resume` with its original video and sampling settings. Keep that directory dedicated to one run and free of symbolic links. Rebuilding replaces generated files by name. Older images can remain, so follow the current manifest. Architecture C uses [judge recovery](architecture.md#recover-a-partial-judge) separately.

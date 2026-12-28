@@ -81,7 +81,8 @@
           "images": 73,
           "estimated_cost_usd": 0.24628,
           "input_tokens": 22888,
-          "output_tokens": 435
+          "output_tokens": 435,
+          "latency_s": 11.248
         },
         {
           "stage": "region_review",
@@ -89,7 +90,8 @@
           "images": 103,
           "estimated_cost_usd": 0.51302,
           "input_tokens": 30282,
-          "output_tokens": 5255
+          "output_tokens": 5255,
+          "latency_s": 96.14
         },
         {
           "stage": "native_judge",
@@ -97,7 +99,8 @@
           "images": 103,
           "estimated_cost_usd": 0.4167,
           "input_tokens": 32270,
-          "output_tokens": 2350
+          "output_tokens": 2350,
+          "latency_s": 45.633
         }
       ],
       "git_commit": null,
@@ -105,7 +108,14 @@
         "sideline": "01d317b1a34689e2fca2e63d48789563b198536a8337e726d6b59b00ff176d2d"
       },
       "known_input_tokens": 85440,
-      "known_output_tokens": 8040
+      "known_output_tokens": 8040,
+      "routing": {
+        "unresolved_share": 16,
+        "top_gap": 31,
+        "hidden": false,
+        "loaded": "cannot_tell",
+        "shared_citation": true
+      }
     }
   },
   {
@@ -191,7 +201,8 @@
           "images": 74,
           "estimated_cost_usd": 0.26025,
           "input_tokens": 23109,
-          "output_tokens": 729
+          "output_tokens": 729,
+          "latency_s": 22.465
         },
         {
           "stage": "region_review",
@@ -199,7 +210,8 @@
           "images": 91,
           "estimated_cost_usd": 0.54425,
           "input_tokens": 30417,
-          "output_tokens": 6002
+          "output_tokens": 6002,
+          "latency_s": 110.881
         },
         {
           "stage": "native_judge",
@@ -207,7 +219,8 @@
           "images": 91,
           "estimated_cost_usd": 0.42483,
           "input_tokens": 32383,
-          "output_tokens": 2525
+          "output_tokens": 2525,
+          "latency_s": 47.454
         }
       ],
       "git_commit": null,
@@ -216,7 +229,14 @@
         "field": "1adde04f73d278da4b8a63c7c73f85c288c342bc641b64b898edc5858f89744b"
       },
       "known_input_tokens": 85909,
-      "known_output_tokens": 9256
+      "known_output_tokens": 9256,
+      "routing": {
+        "unresolved_share": 45,
+        "top_gap": 7,
+        "hidden": false,
+        "loaded": "cannot_tell",
+        "shared_citation": true
+      }
     }
   },
   {
@@ -302,7 +322,8 @@
           "images": 45,
           "estimated_cost_usd": 0.21108,
           "input_tokens": 18160,
-          "output_tokens": 737
+          "output_tokens": 737,
+          "latency_s": 13.527
         },
         {
           "stage": "region_review",
@@ -310,7 +331,8 @@
           "images": 91,
           "estimated_cost_usd": 0.48388,
           "input_tokens": 29632,
-          "output_tokens": 4689
+          "output_tokens": 4689,
+          "latency_s": 83.191
         },
         {
           "stage": "native_judge",
@@ -318,7 +340,8 @@
           "images": 91,
           "estimated_cost_usd": 0.41386,
           "input_tokens": 31522,
-          "output_tokens": 2466
+          "output_tokens": 2466,
+          "latency_s": 47.748
         }
       ],
       "git_commit": null,
@@ -327,7 +350,14 @@
         "elevated": "1b7fb3d2b3f74b1746b12c88d4bce6bd7a725fba13051ff36fb16b3f4569892c"
       },
       "known_input_tokens": 79314,
-      "known_output_tokens": 7892
+      "known_output_tokens": 7892,
+      "routing": {
+        "unresolved_share": 22,
+        "top_gap": 32,
+        "hidden": false,
+        "loaded": "yes",
+        "shared_citation": true
+      }
     }
   },
   {
@@ -412,7 +442,8 @@
           "images": 32,
           "estimated_cost_usd": 0.1408,
           "input_tokens": 12060,
-          "output_tokens": 505
+          "output_tokens": 505,
+          "latency_s": 13.889
         },
         {
           "stage": "region_review",
@@ -420,7 +451,8 @@
           "images": 65,
           "estimated_cost_usd": 0.48689,
           "input_tokens": 29517,
-          "output_tokens": 4793
+          "output_tokens": 4793,
+          "latency_s": 89.685
         },
         {
           "stage": "native_judge",
@@ -428,7 +460,8 @@
           "images": 65,
           "estimated_cost_usd": 0.39331,
           "input_tokens": 31483,
-          "output_tokens": 1962
+          "output_tokens": 1962,
+          "latency_s": 46.669
         }
       ],
       "git_commit": null,
@@ -436,7 +469,14 @@
         "broadcast": "3a34ca1323bd81bd4aae8af8e70d139174d457426c987938769b0b6351affd39"
       },
       "known_input_tokens": 73060,
-      "known_output_tokens": 7260
+      "known_output_tokens": 7260,
+      "routing": {
+        "unresolved_share": 7,
+        "top_gap": 76,
+        "hidden": false,
+        "loaded": "no",
+        "shared_citation": true
+      }
     }
   },
   {
@@ -522,7 +562,8 @@
           "images": 36,
           "estimated_cost_usd": 0.14608,
           "input_tokens": 11712,
-          "output_tokens": 724
+          "output_tokens": 724,
+          "latency_s": 16.159
         },
         {
           "stage": "region_review",
@@ -530,7 +571,8 @@
           "images": 86,
           "estimated_cost_usd": 0.50639,
           "input_tokens": 30287,
-          "output_tokens": 5088
+          "output_tokens": 5088,
+          "latency_s": 94.958
         },
         {
           "stage": "native_judge",
@@ -538,7 +580,8 @@
           "images": 86,
           "estimated_cost_usd": 0.43108,
           "input_tokens": 32192,
-          "output_tokens": 2729
+          "output_tokens": 2729,
+          "latency_s": 61.77
         }
       ],
       "git_commit": null,
@@ -547,7 +590,14 @@
         "front": "a763db3e23df2ef4bd51e460567cbdb445ef4f50279a0b336acdd42c1d6be9f1"
       },
       "known_input_tokens": 74191,
-      "known_output_tokens": 8541
+      "known_output_tokens": 8541,
+      "routing": {
+        "unresolved_share": 26,
+        "top_gap": 21,
+        "hidden": false,
+        "loaded": "yes",
+        "shared_citation": true
+      }
     }
   },
   {
@@ -629,7 +679,8 @@
           "images": 89,
           "estimated_cost_usd": 0.31388,
           "input_tokens": 27652,
-          "output_tokens": 934
+          "output_tokens": 934,
+          "latency_s": 19.785
         },
         {
           "stage": "region_review",
@@ -637,7 +688,8 @@
           "images": 88,
           "estimated_cost_usd": 0.58166,
           "input_tokens": 29430,
-          "output_tokens": 7184
+          "output_tokens": 7184,
+          "latency_s": 128.753
         },
         {
           "stage": "native_judge",
@@ -645,7 +697,8 @@
           "images": 88,
           "estimated_cost_usd": null,
           "input_tokens": null,
-          "output_tokens": null
+          "output_tokens": null,
+          "latency_s": 3.396
         },
         {
           "stage": "native_judge",
@@ -653,7 +706,8 @@
           "images": 88,
           "estimated_cost_usd": null,
           "input_tokens": null,
-          "output_tokens": null
+          "output_tokens": null,
+          "latency_s": 13.649
         }
       ],
       "failure": "HTTP 429 on both judge attempts. No usage returned for either.",
@@ -664,7 +718,14 @@
         "sideline": "6e0c6e4307787014c0319c548930b21beb05c8cc1550c87f8faf7a11a07913e3"
       },
       "known_input_tokens": 57082,
-      "known_output_tokens": 8118
+      "known_output_tokens": 8118,
+      "routing": {
+        "unresolved_share": 29,
+        "top_gap": 6,
+        "hidden": false,
+        "loaded": "yes",
+        "shared_citation": true
+      }
     }
   }
 ]

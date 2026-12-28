@@ -3,34 +3,134 @@
     "attempted": 6,
     "completed": 6,
     "first_choices": {
-      "williams-long": [false, false],
-      "milton": [false, false],
-      "purdy": [true, true],
-      "parsons": [true, true],
-      "rodgers": [true, true],
-      "richardson": [null, null]
+      "williams-long": [
+        false,
+        false
+      ],
+      "milton": [
+        false,
+        false
+      ],
+      "purdy": [
+        true,
+        true
+      ],
+      "parsons": [
+        true,
+        true
+      ],
+      "rodgers": [
+        true,
+        true
+      ],
+      "richardson": [
+        null,
+        null
+      ]
     },
-    "judge_impact": {"corrected": 0, "worsened": 0, "unchanged": 5, "denominator": 5},
+    "judge_impact": {
+      "corrected": 0,
+      "worsened": 0,
+      "unchanged": 5,
+      "denominator": 5
+    },
     "known_usd": 5.8453175,
     "unknown_charges": 0,
     "completed_mean_usd": 0.9742196,
-    "completed_mean_seconds": 168.6805
+    "completed_mean_seconds": 168.6805,
+    "stages": {
+      "find_moments": {
+        "calls": 6,
+        "unknown_charges": 0,
+        "known_usd": 0.3133675,
+        "input_tokens": 114811,
+        "output_tokens": 2634
+      },
+      "region_review": {
+        "calls": 6,
+        "unknown_charges": 0,
+        "known_usd": 3.12514,
+        "input_tokens": 180330,
+        "output_tokens": 33046
+      },
+      "native_judge": {
+        "calls": 6,
+        "unknown_charges": 0,
+        "known_usd": 2.40681,
+        "input_tokens": 192053,
+        "output_tokens": 12157
+      }
+    }
   },
   "updated": {
     "attempted": 6,
     "completed": 5,
     "first_choices": {
-      "williams-long": [false, true],
-      "milton": [false, true],
-      "purdy": [true, true],
-      "parsons": [true, true],
-      "rodgers": [true, true],
-      "richardson": [null, null]
+      "williams-long": [
+        false,
+        true
+      ],
+      "milton": [
+        false,
+        true
+      ],
+      "purdy": [
+        true,
+        true
+      ],
+      "parsons": [
+        true,
+        true
+      ],
+      "rodgers": [
+        true,
+        true
+      ],
+      "richardson": [
+        null,
+        null
+      ]
     },
-    "judge_impact": {"corrected": 2, "worsened": 0, "unchanged": 3, "denominator": 5},
+    "judge_impact": {
+      "corrected": 2,
+      "worsened": 0,
+      "unchanged": 3,
+      "denominator": 5
+    },
     "known_usd": 6.51424,
     "unknown_charges": 1,
     "completed_mean_usd": 1.12374,
-    "completed_mean_seconds": 166.2856
+    "completed_mean_seconds": 166.2856,
+    "stages": {
+      "find_moments": {
+        "calls": 6,
+        "unknown_charges": 0,
+        "known_usd": 1.31837,
+        "input_tokens": 115581,
+        "output_tokens": 4064
+      },
+      "region_review": {
+        "calls": 6,
+        "unknown_charges": 0,
+        "known_usd": 3.11609,
+        "input_tokens": 179565,
+        "output_tokens": 33011
+      },
+      "native_judge": {
+        "calls": 7,
+        "unknown_charges": 2,
+        "known_usd": 2.07978,
+        "input_tokens": 159850,
+        "output_tokens": 12032
+      }
+    }
+  },
+  "snapshot_sha256": {
+    "williams-long": "e45f8b22d474dac69e214c82268ce808fc4f0121738d4f5f5391982bb4500633",
+    "milton": "c2868d253b0625eed36cd07be6f055a54e5177d308bf0d9780e601fb3f91f28b",
+    "purdy": "33bcbe4c358ee4935ca47c261314819e28b1194c20834684523c78e56b88e20f",
+    "parsons": "c4afcbc88fb7ce94f96d14fb38f5be08c153b3aa9e7d58badd50f2e6444e68fc",
+    "rodgers": "861c18fe42da89a09005d5dae14e316d33f32ff4c9407f49184bdf0f7ba10774",
+    "richardson": "d76c71ebc46950687b379caad5ac4464ab1f553dcd75442125d21623776c19c1"
   }
 }

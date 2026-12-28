@@ -37,7 +37,7 @@ Compare the **first choice only** with the publicly reported side and anatomical
 
 Each pair used the same source clips, angles and subject description. The updated runs used the Astra Medium planner, High reviewer and Medium judge with `--adaptive-finder --judge-policy always --max-cost-usd 2`. The earlier runs used the Sol finder. The earlier versions also differed in their prompts across cases. The second Richardson judge attempt was a manual retry with the same frames and review. The current [recovery workflow](architecture.md#recover-a-partial-judge) was added afterward. The comparison does not isolate the effect of frame selection or the judge.
 
-Each row represents one selected pair. Images can differ between the earlier and updated runs. A judge sees the same images as its reviewer plus the observation table and limitations. It does not see the reviewer's rankings. Shared inputs can lead both calls to make the same mistake.
+Each row represents one selected pair. Images can differ between the earlier and updated runs. In these runs, the judge saw the same images as its reviewer plus the observation table and limitations. The reviewer’s ranking fields were withheld. Current runs also withhold all reviewer prose. Shared inputs can lead both calls to make the same mistake.
 
 | Estimated costs | Previous C | Updated C |
 | --- | ---: | ---: |
@@ -47,6 +47,18 @@ Each row represents one selected pair. Images can differ between the earlier and
 The six updated attempts totaled **$6.51 in known estimated usage**, including $0.89554 for Richardson’s planner and first review. The two rejected judge requests returned no token usage. Totals use unrounded logs and can differ from the sum of displayed rows. These estimates reflect the recorded usage and may differ from provider charges.
 
 The judge accounted for $2.08 of $5.62 in completed runs (37%). The first reviewer already matched the three older plays. The judge changed both design cases. This sample cannot establish the value of a judge on new plays. The five complete runs averaged 166 seconds.
+
+## Judge policy comparison
+
+Run `python -m injury_analysis ablate --offline` from the repository root. Add `--json` to inspect the per-event decisions. The five completed updated runs supply both first choices. Richardson has no judge verdict and stays outside all three paired comparisons. Its actual cost and incomplete status are shown separately. The completion count within this selected set cannot estimate a policy's success rate on new requests.
+
+The export records each updated call's latency and the inputs to automatic routing from the saved review. These include unresolved share, the gap between the two leading locations, visibility, loading and whether the leading choice shares a citation with its table row. The offline comparison applies the [same routing rules as live analysis](../src/injury_analysis/models/native_sol.py) without looking at the reference label.
+
+- **Always** uses recorded judge results and wall times.
+- **Auto** would keep the Williams, Milton and Parsons judge calls and skip Purdy and Rodgers.
+- **Never** uses the first review for every play.
+
+For a skipped judge, the simulation subtracts the recorded judge request latency and charges and leaves every other stage unchanged. The estimate ignores possible changes in retries, caching and other overhead. Across the five pairs, the planner averaged 15.46 seconds, the reviewer 94.97 seconds and the judge 49.85 seconds. The remaining work averaged 6.00 seconds. Request timings include token counting and generation.
 
 ## Audit trail
 
@@ -58,7 +70,7 @@ The [public export](../eval/architecture-c.json) includes the source video hashe
 python -m injury_analysis benchmark --offline
 ```
 
-It joins both versions to labels by video hash, checks call totals, scores each exported first injury and compares outcomes, judge changes, completion, known costs and timing with [expected metrics](../eval/expected_metrics.json). Richardson counts toward attempts and spend in both versions. Its reference lacks a structure, so neither version has a sixth eligible injury match. The previous mean covers all six completions. The paired cost table above uses the same five cases in both versions.
+It joins both versions to labels by video hash, verifies per-event SHA-256 snapshots of the labels and exported records, checks stage-level token and cost totals, scores each exported first injury and compares outcomes, judge changes, completion, known costs and timing with [expected metrics](../eval/expected_metrics.json). Richardson counts toward attempts and spend in both versions. Its reference lacks a structure, so neither version has a sixth eligible injury match. The previous mean covers all six completions. The paired cost table above uses the same five cases in both versions.
 
 The export has no independent location ranking, evidence table or frame citations. Use [score](scoring.md) with the original run directories to check those. Neither command runs inference.
 

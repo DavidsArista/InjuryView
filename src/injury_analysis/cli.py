@@ -218,6 +218,11 @@ def build_parser() -> argparse.ArgumentParser:
     benchmark.add_argument("--offline", action="store_true", required=True, help="Use saved predictions only")
     benchmark.add_argument("--eval-dir", type=Path, default=Path("eval"), help="Directory of benchmark fixtures")
 
+    ablate = subparsers.add_parser("ablate", help="Compare judge policies on the saved Architecture C export")
+    ablate.add_argument("--offline", action="store_true", required=True, help="Use saved predictions only")
+    ablate.add_argument("--eval-dir", type=Path, default=Path("eval"), help="Directory of benchmark fixtures")
+    ablate.add_argument("--json", action="store_true", help="Print per-event decisions and policy totals as JSON")
+
     score = subparsers.add_parser(
         "score",
         help="Score finished run directories against human labels. Makes no model calls.",
@@ -277,6 +282,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
+        if args.command == "ablate":
+            from injury_analysis.ablation import ablate
+
+            print(ablate(args.eval_dir, as_json=args.json))
+            return 0
         if args.command == "benchmark":
             from injury_analysis.benchmark import verify_benchmark
 

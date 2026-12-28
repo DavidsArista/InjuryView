@@ -84,12 +84,12 @@ class _Location(BaseModel):
     region: Region
 
 
-class _Pick(_Location):
+class FirstPick(_Location):
     injury_type: str = Field(min_length=1)
 
 
 class _Injuries(BaseModel):
-    ranking: list[_Pick]
+    ranking: list[FirstPick]
 
 
 class _LegacyAssessment(BaseModel):
@@ -184,6 +184,13 @@ def assess(answer, ref: Reference) -> AssessmentScore | None:
         side_correct=side_ok, region_correct=region_ok, structure_correct=structure_ok,
         first_choice_correct=correct, false_alarm=location is not None if ref.control else None,
     )
+
+
+def assess_first_pick(pick: FirstPick | None, reference: Reference) -> AssessmentScore | None:
+    """Score a compact export where the leading location and injury pairs coincide."""
+    if pick is None:
+        return None
+    return assess(_LegacyAssessment(ranking=[pick], injuries=_Injuries(ranking=[pick])), reference)
 
 
 def score_regions(directory: Path, annotations: AnnotationSet) -> list[RegionScore]:

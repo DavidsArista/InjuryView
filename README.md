@@ -39,6 +39,18 @@ Why the cutoff matters here is visible in the [earlier evaluation](docs/research
 
 The five completions averaged **166 seconds** and **$1.12** in estimated API usage. All six attempts used **$6.51** in known estimated charges. The failed judge requests returned no usage figures. [See the cases, costs and scoring rules](docs/evaluation.md) or [score a saved run offline](docs/scoring.md).
 
+### What did the judge cost?
+
+The same five completed historical replays are used in every row. Only `always` ran on these clips. The simulations use the saved reviewer choice whenever a policy skips judgment.
+
+| Judge policy | Basis | Judged | First-choice matches | Estimated total | Mean time |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Always | Recorded | 5/5 | 5/5 | $5.62 | 166.3 s |
+| Auto | Simulated | 3/5 | 5/5 | $4.77 | 144.4 s |
+| Never | Simulated | 0/5 | 3/5 | $3.54 | 116.4 s |
+
+On these plays, `auto` would have saved about **15%** by skipping two judge calls. These results predate the change that removed reviewer prose from the judge input. They cannot establish accuracy or savings for the current prompt on unseen plays. [How the comparison works](docs/evaluation.md#judge-policy-comparison)
+
 ## Try it offline
 
 You need Git, Python 3.11 or newer, and FFmpeg 5.1 or newer with both `ffmpeg` and `ffprobe` on your path. The following commands use a macOS or Linux shell.
@@ -52,12 +64,15 @@ python -m pip install uv==0.11.21
 uv sync --locked --extra dev --inexact
 
 python -m injury_analysis benchmark --offline
+python -m injury_analysis ablate --offline
 python -m injury_analysis make-fixture --output data/fixtures/synthetic.mp4
 python -m injury_analysis native-video --adaptive-finder --judge-policy always --mock \
   --video data/fixtures/synthetic.mp4 --output runs/demo
 ```
 
 **Check the published numbers.** From the repository root, `python -m injury_analysis benchmark --offline` scores the [saved first choices](eval/architecture-c.json) against [retrospective labels](eval/architecture-c-labels.json). CI checks both versions against [expected metrics](eval/expected_metrics.json). Expect **5/6 completed, reviewer 3/5, judge 5/5** for the updated version. This checks scoring and accounting without footage, credentials or new inference. It cannot measure performance on unseen plays.
+
+**Compare policies.** `python -m injury_analysis ablate --offline --json` shows each routing decision, selected result, cost and time. Both offline commands use only the files under `eval/`.
 
 **Run the synthetic demo.** Open `runs/demo/report.md` for the summary and `runs/demo/details.md` for the frame links. Expect **No supported injury area**. This scripted demo runs the extraction and reporting code without credentials, model calls or API charges. Use a new or empty output directory for each run. See the [CLI limits](docs/cli.md#requirements) for video size, duration checks and resume behavior.
 

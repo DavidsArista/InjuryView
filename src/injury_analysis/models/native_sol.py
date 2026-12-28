@@ -21,7 +21,7 @@ from injury_analysis.models.model_adapter import ModelRequest, render_prompt_log
 from injury_analysis.models.native import NativeSession, _images, _output_text
 from injury_analysis.models.pro import _astra_input, _cost
 from injury_analysis.models.region_table import (
-    CONTACT_ASSESSMENT, CONTACT_LOAD, CONTACT_TABLE, ROWS, ContactReview, InjuryComparison,
+    CONTACT_ASSESSMENT, CONTACT_LOAD, CONTACT_TABLE, ROWS, ContactReview, ContactRow, InjuryComparison,
     LocationGuess, Mechanism, Region, Side, check_assessment, check_ranking, check_review, injury_wording,
 )
 from injury_analysis.models.schemas import APIModel
@@ -308,22 +308,48 @@ def plan_reads(plan: MomentPlan, previews: VideoLibrary, library: VideoLibrary) 
     return overview + crops, moments
 
 
-def judge_reasons(review: ContactReview) -> list[str]:
-    """Provisional routing rules. These shares are uncalibrated, not probabilities of error."""
-    if not review.ranking:
+class RoutingSignals(APIModel):
+    """Inputs to the auto policy, independent of labels and judge outputs."""
+
+    unresolved_share: int = Field(ge=0, le=100)
+    top_gap: int | None = Field(ge=0, le=100)
+    hidden: bool
+    loaded: Literal["yes", "no", "cannot_tell"]
+    shared_citation: bool
+
+    @classmethod
+    def from_review(cls, review: ContactReview) -> RoutingSignals | None:
+        if not review.ranking:
+            return None
+        top = review.ranking[0]
+        row = next(r for r in review.rows if (r.region, r.side) == (top.region, top.side))
+        return cls(
+            unresolved_share=review.unresolved_share,
+            top_gap=top.share - review.ranking[1].share if len(review.ranking) > 1 else None,
+            hidden=row.visibility == "no",
+            loaded=row.loaded,
+            shared_citation=bool(set(top.frame_ids).intersection(row.frame_ids)),
+        )
+
+
+def routing_reasons(signals: RoutingSignals | None) -> list[str]:
+    """Provisional routing rules. Shares are uncalibrated, not probabilities of error."""
+    if signals is None:
         return ["No region ranked"]
-    top = review.ranking[0]
-    row = next(r for r in review.rows if (r.region, r.side) == (top.region, top.side))
     reasons = []
-    if review.unresolved_share >= 50:
+    if signals.unresolved_share >= 50:
         reasons.append("At least 50% unresolved")
-    if len(review.ranking) > 1 and top.share - review.ranking[1].share <= 5:
+    if signals.top_gap is not None and signals.top_gap <= 5:
         reasons.append("Top two regions within five points")
-    if row.visibility == "no" or row.loaded == "cannot_tell":
+    if signals.hidden or signals.loaded == "cannot_tell":
         reasons.append("Leading region hidden or load unclear")
-    if row.loaded == "no" or not set(top.frame_ids).intersection(row.frame_ids):
+    if signals.loaded == "no" or not signals.shared_citation:
         reasons.append("Leading choice lacks unusual loading or shared frame evidence")
     return reasons
+
+
+def judge_reasons(review: ContactReview) -> list[str]:
+    return routing_reasons(RoutingSignals.from_review(review))
 
 
 class AdaptiveSession(NativeSession):
@@ -391,7 +417,7 @@ class AdaptiveSession(NativeSession):
     def _judge(self, library: VideoLibrary, subject: str, review: ContactReview) -> RegionVerdict:
         # Only validated categorical observations and known frame IDs cross this
         # boundary. Canonical order also prevents conveying rank by row order.
-        by_region = {(r.region, r.side): r for r in review.rows}
+        by_region: dict[tuple[str, str], ContactRow] = {(r.region, r.side): r for r in review.rows}
         fields = {"region", "side", "visibility", "loaded", "load_type", "alignment"}
         rows = [dict(by_region[key].model_dump(include=fields),
                      frame_ids=sorted(set(by_region[key].frame_ids))) for key in ROWS]

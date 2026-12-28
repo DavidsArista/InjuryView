@@ -41,7 +41,9 @@ jobs:
       - name: Run offline tests
         run: python -m pytest -q
       - name: Verify public benchmark
-        run: python -m injury_analysis benchmark --offline
+        run: |
+          python -m injury_analysis benchmark --offline
+          python -m injury_analysis ablate --offline
       - name: Check the README demo
         run: |
           python -m injury_analysis make-fixture --output data/fixtures/synthetic.mp4
