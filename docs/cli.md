@@ -280,7 +280,7 @@ each reconstruct what happened before, during and after the fall. If there
 is no fall, the main contact or movement change defines the event. Each
 assessment weighs an earlier problem that could have triggered the fall,
 an injury during the fall and ordinary movement. The judge sees the observation
-table and limitations. The reviewer's timeline and conclusions stay hidden.
+table's categorical fields and citations. The reviewer's prose and conclusions stay hidden.
 
 In `region_report.json`, each assessment's `mechanism` has `before`, `during`
 and `after` observations. Visible or partial phases cite their own frames.
@@ -319,8 +319,8 @@ python -m injury_analysis native-video --adaptive-finder --mock \
 
 Removing `--mock` starts a paid run. [Identify the player](#identify-the-player) and set a spending limit
 with `--max-cost-usd`. Each stage allows one correction for structural errors.
-An explicit ranking hint or diagnostic label in rows or limitations shared
-with the judge can trigger a correction. Other wording warnings are advisory.
+An explicit ranking hint or diagnostic label in the reviewer's observations
+can trigger a correction. Other wording warnings are advisory.
 The estimated budget is checked before generation and after usage returns.
 A response can exceed the estimate. Its cost stays recorded and the run stops. If a requested judge cannot fit, the run stops and keeps the
 saved responses. Percentages are uncalibrated.
@@ -340,8 +340,8 @@ The report includes the original ranking in either case. `same_first_choice`
 compares locations only. For each assessment, `mechanism` separates observations
 from interpretation. `injuries.ranking[0]` gives the best injury guess when there
 is a plausible location. `injuries.preference` and `injuries.rationale` explain
-the choice. The judge receives the observation rows and viewing limitations
-without either ranking or the first mechanism assessment.
+the choice. The judge receives only region, side, visibility, load, alignment and
+validated frame IDs from the review. It assesses viewing limitations independently.
 
 See [offline scoring for Architecture C](scoring.md) and [partial judge recovery](architecture.md#recover-a-partial-judge). Use the comparison table in `details.md` for manual scoring against independent
 references after the run. Score the leading side and region, movement mechanism

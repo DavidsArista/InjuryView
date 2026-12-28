@@ -284,8 +284,8 @@ def check_assessment(mechanism: Mechanism, ranking: list[LocationGuess], injurie
     return errors
 
 
-# These fields are forwarded to another assessment. Reject explicit recommendations
-# and diagnostic labels here even though ordinary wording issues are only warnings.
+# Enforce the observational part of the reviewer's own report. Judge isolation
+# is implemented separately by selecting only categorical fields and frame IDs.
 _STEERING = re.compile(
     r"\b(?:hypothes\w*|rank(?:s|ed|ing)?|first choice|best guess|top pick|diagnos\w*|"
     r"sprains?|strains?|fractures?|contusions?|ruptures?|tears?|torn|dislocations?|"
@@ -300,7 +300,7 @@ def injury_wording(injuries: InjuryComparison) -> list[str]:
 
 
 def check_review(review: RegionReview | ContactReview, shown: FrameManifest) -> tuple[list[str], list[str]]:
-    """Reject invalid evidence and explicit hints to the judge. Flag other wording separately."""
+    """Reject invalid evidence and explicit rankings in the observation table. Flag other wording separately."""
     errors = []
     known = shown.by_id().keys()
     counts: Counter[tuple[str, str]] = Counter((row.region, row.side) for row in review.rows)
@@ -330,8 +330,8 @@ def check_review(review: RegionReview | ContactReview, shown: FrameManifest) -> 
     text = [review.rationale, *review.limitations]
     if isinstance(review, ContactReview):
         errors.extend(check_assessment(review.mechanism, review.ranking, review.injuries, known))
-        forwarded = [*review.limitations, *(t for r in review.rows for t in (r.contact, r.afterward, r.equipment))]
-        if any(_STEERING.search(t) for t in forwarded):
+        observations = [*review.limitations, *(t for r in review.rows for t in (r.contact, r.afterward, r.equipment))]
+        if any(_STEERING.search(t) for t in observations):
             errors.append("Keep diagnostic labels and ranking hints out of rows and limitations.")
         text.extend(review.mechanism.wording())
         text.extend(injury_wording(review.injuries))

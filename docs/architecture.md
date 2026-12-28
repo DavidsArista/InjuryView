@@ -12,7 +12,9 @@ A conspicuous collision can draw attention away from a change in stride a second
 | --- | --- | --- | --- |
 | Planner · Astra Medium | Labeled previews from each angle and a player description | Up to three possible explanations, missing evidence and one to three windows per angle | Public outcome and previous runs are left out of the prompt |
 | Reviewer · Astra High | Overview frames, targeted crops and player description | 16 observation rows, a timeline and separate location and injury rankings | Planner explanations |
-| Judge · Astra Medium | Same images and subject, reviewer observation rows and limitations | Corrections, a fresh timeline and rankings | Planner explanations, reviewer timeline, reasoning and rankings |
+| Judge · Astra Medium | Same images and subject, categorical observations and frame IDs in fixed region order | Corrections, a fresh timeline and rankings | Planner explanations, reviewer prose, limitations and rankings |
+
+The six historical comparisons used a broader table with prose and limitations. The current judge input has changed, so those verdicts describe the earlier prompt. Checkpoints from that prompt fail the request fingerprint check and require the matching code to resume.
 
 These are separate calls to the same model family. The planner influences what the other stages see, and observation errors can carry through to the judge. Player identity or on-screen text may still be visible.
 

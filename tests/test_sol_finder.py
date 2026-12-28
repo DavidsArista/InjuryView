@@ -136,7 +136,7 @@ def test_judge_sees_the_same_frames_and_table_but_not_the_first_ranking(tmp_path
     preview, review, judge = sent
     assert _content(review, "input_image") == _content(judge, "input_image") != _content(preview, "input_image")
     prompt = _content(judge, "input_text")[-1]["text"]
-    assert '"rows"' in prompt and "One angle." in prompt
+    assert '"rows"' in prompt and "One angle." not in prompt
     assert "FIRST-REVIEW-REASON" not in prompt and '"ranking"' not in prompt and '"share"' not in prompt
     assert "Possible twist" not in prompt and "Lateral ankle sprain" not in prompt
     assert "The stride shortens." not in prompt and "Later movement is missing." not in prompt
@@ -861,6 +861,29 @@ def test_judge_never_receives_explicit_reviewer_pick(tmp_path, video, monkeypatc
     assert _run(video, tmp_path / "run") == 0
     assert len(sent) == 4 and sent[-1]["text"]["format"]["name"] == "native_judge"
     assert leak not in json.dumps(sent[-1])
+
+
+def test_judge_inputs_exclude_all_reviewer_prose_and_row_order(tmp_path, video, monkeypatch):
+    hints = ["I favor the right hamstring above all other explanations.",
+             "My number one pick is the right hamstring."]
+    review = _table(limitations=hints)
+    review["rows"].reverse()
+    for row in review["rows"]:
+        row.update(contact=hints[0], afterward=hints[1], equipment="FREE TEXT", frame_ids=["f002", "f001", "f001"])
+    sent = _install(monkeypatch, table=[review])
+    out = tmp_path / "isolation"
+    assert _run(video, out) == 0 and len(sent) == 3
+    assert json.loads((out / "first_review.json").read_text())["limitations"] == hints
+    prompt = _content(sent[-1], "input_text")[-1]["text"]
+    evidence = json.loads(prompt.split("<native_evidence>")[1].split("</native_evidence>")[0])
+    assert set(evidence) == {"rows"}
+    assert [(r["region"], r["side"]) for r in evidence["rows"]] == ROWS
+    for row in evidence["rows"]:
+        assert set(row) == {"region", "side", "visibility", "loaded", "load_type", "alignment", "frame_ids"}
+        assert row["frame_ids"] == ["f001", "f002"]
+    for phrase in [*hints, "FREE TEXT"]:
+        assert phrase not in json.dumps(sent[-1])
+        assert phrase not in (out / "native_judge_prompt.txt").read_text()
 
 
 def test_injury_explanation_warnings_cover_both_assessments(tmp_path, video, monkeypatch):

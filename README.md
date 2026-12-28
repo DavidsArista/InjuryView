@@ -27,7 +27,7 @@ Both choices were tentative. A deliberate slide and a cramp remained plausible. 
 
 ![Architecture C follows three stages. A planner selects frames, a reviewer checks 16 body regions, and a judge ranks the evidence without seeing the reviewer's picks.](assets/architecture.svg)
 
-The current experiment, **Architecture C**, keeps an overview of every angle and adds close-ups where competing explanations might differ. FFmpeg extracts the images locally. A separate judge sees the same images, observation table and limitations. The judge receives no ranking fields. A text filter checks the shared observations for explicit ranking hints, though the wording can still bias the judge. Both assessments use the same model and can share errors.
+The current experiment, **Architecture C**, keeps an overview of every angle and adds close-ups where competing explanations might differ. FFmpeg extracts the images locally. A separate judge sees the same images plus categorical observations and cited frame IDs in a fixed order. Reviewer prose, limitations and rankings stay private to the review stage. Both assessments use the same model and can share errors.
 
 [Explore Architecture C](docs/architecture.md) · [Compare earlier approaches](docs/research-history/README.md)
 
