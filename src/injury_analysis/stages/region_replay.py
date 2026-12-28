@@ -158,10 +158,9 @@ def grade(answer: str, manifest: FrameManifest, *, table: bool, expected: Expect
     if isinstance(review, RegionReview):
         row["errors"], row["warnings"] = check_review(review, manifest)
     else:
-        # The live tool rejects these. Here they are only recorded, so both prompts are graded alike.
-        row["warnings"] = validate_native_investigation(review.review(), manifest)
+        row["errors"] = validate_native_investigation(review.review(), manifest)
     if row["errors"]:
-        row["status"] = "invalid"
+        return dict(row, status="invalid")
     frames = manifest.by_id()
 
     def in_window(ids: list[str]) -> bool:
@@ -230,6 +229,8 @@ def _ask(client: OpenAI, request: ModelRequest, effort: str, folder: Path, spent
     (folder / "usage.json").write_text(json.dumps(record, indent=2) + "\n")
     if cost is None:
         raise RunStopped("Missing token usage. Stopping to protect the budget.")
+    if spent + cost > limit:
+        raise RunStopped("Reported usage exceeded the estimated budget. Stopping.")
     return record
 
 
@@ -262,9 +263,9 @@ def _results(output: Path, arms: list[str], repeats: int, frames: dict[bool, Vid
         mine = [r for r in rows if r["arm"] == arm]
         if not mine:
             continue
-        tops = Counter(re.sub(r" \(.*", "", r["top_region"]) for r in mine if r["top_region"])
+        tops = Counter(re.sub(r" \(.*", "", r["top_region"]) for r in mine if r['status'] == 'completed' and r["top_region"])
         named = ", ".join(f"{name} x{n}" for name, n in tops.most_common()) or "not asked"
-        hits = f"{sum(bool(r['reported']) for r in mine)} of {len(mine)}" if expected else "n/a"
+        hits = f"{sum(r['status'] == 'completed' and bool(r['reported']) for r in mine)} of {len(mine)}" if expected else "n/a"
         lines.append(f"| {arm} | {len(mine)} | {sum(r['status'] == 'completed' for r in mine)} | {hits} | {named} | "
                      f"${sum(r['cost_usd'] or 0 for r in mine):.2f} |")
     lines += ["", "The current prompt is graded by a word search, so read its excerpts before trusting that column.", ""]

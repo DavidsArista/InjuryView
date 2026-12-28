@@ -40,6 +40,8 @@ jobs:
           mypy
       - name: Run offline tests
         run: python -m pytest -q
+      - name: Verify public benchmark
+        run: python -m injury_analysis benchmark --offline
       - name: Check the README demo
         run: |
           python -m injury_analysis make-fixture --output data/fixtures/synthetic.mp4

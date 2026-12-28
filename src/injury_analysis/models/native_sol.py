@@ -22,12 +22,13 @@ from injury_analysis.models.native import NativeSession, _images, _output_text
 from injury_analysis.models.pro import _astra_input, _cost
 from injury_analysis.models.region_table import (
     CONTACT_ASSESSMENT, CONTACT_LOAD, CONTACT_TABLE, ROWS, ContactReview, InjuryComparison,
-    LocationGuess, Mechanism, Region, Side, check_assessment, check_ranking, check_review,
+    LocationGuess, Mechanism, Region, Side, check_assessment, check_ranking, check_review, injury_wording,
 )
 from injury_analysis.models.schemas import APIModel
 from injury_analysis.models.validation import _lint
 from injury_analysis.stages.isolation import assert_safe_prompt
 from injury_analysis.stages.materials import subject_block
+from injury_analysis.video.frames import FrameManifest
 from injury_analysis.video.native import VideoLibrary
 
 FINDER_EFFORT = "medium"
@@ -91,6 +92,16 @@ class RegionVerdict(APIModel):
     rationale: str = Field(min_length=1)
     injuries: InjuryComparison
     most_useful_missing_view: str = Field(min_length=1)
+
+
+def check_verdict(verdict: RegionVerdict, manifest: FrameManifest) -> list[str]:
+    known = manifest.by_id().keys()
+    errors = check_ranking(verdict.ranking, verdict.unresolved_share, known)
+    errors.extend(check_assessment(verdict.mechanism, verdict.ranking, verdict.injuries, known))
+    if any(not c.frame_ids or set(c.frame_ids) - known or (c.region, c.side) not in ROWS
+           for c in verdict.table_corrections):
+        errors.append("A table correction has an unknown frame ID or an invalid region and side.")
+    return errors
 
 
 class RegionReport(APIModel):
@@ -363,7 +374,7 @@ class AdaptiveSession(NativeSession):
         warnings = check_review(review, library.manifest)[1]
         agreement = None
         if verdict is not None:
-            text = [*verdict.mechanism.wording(), verdict.rationale, verdict.most_useful_missing_view,
+            text = [*verdict.mechanism.wording(), *injury_wording(verdict.injuries), verdict.rationale, verdict.most_useful_missing_view,
                     *(c.correction for c in verdict.table_corrections),
                     *(t for g in verdict.ranking for t in (g.support, g.against))]
             warnings += _lint("judge", text)
@@ -379,19 +390,10 @@ class AdaptiveSession(NativeSession):
     def _judge(self, library: VideoLibrary, subject: str, review: ContactReview) -> RegionVerdict:
         # Withhold the first mechanism, both rankings and all comparison text.
         table = review.model_dump_json(include={"rows", "limitations"})
-        known = library.manifest.by_id().keys()
-
-        def check(verdict: RegionVerdict) -> list[str]:
-            errors = check_ranking(verdict.ranking, verdict.unresolved_share, known)
-            errors.extend(check_assessment(verdict.mechanism, verdict.ranking, verdict.injuries, known))
-            if any(not c.frame_ids or set(c.frame_ids) - known or (c.region, c.side) not in ROWS
-                   for c in verdict.table_corrections):
-                errors.append("A table correction has an unknown frame ID or an invalid region and side.")
-            return errors
-
         return self._ask(library, "native_judge", REGION_JUDGE,
                          f"{subject}<native_evidence>\n{table}\n</native_evidence>",
-                         RegionVerdict, ASTRA_MODEL, self.judge_effort, check)
+                         RegionVerdict, ASTRA_MODEL, self.judge_effort,
+                         lambda verdict: check_verdict(verdict, library.manifest))
 
     def _capture(self) -> VideoLibrary:
         folder = self.config.output_dir / "previews"
@@ -506,6 +508,8 @@ class AdaptiveSession(NativeSession):
             self.spent += cost
             row.update(input_tokens=inputs, output_tokens=outputs, estimated_cost_usd=cost)
             logging.info("%s · %s %s · estimated spend $%.4f", stage, model, row["effort"], self.spent)
+            if self.spent > self.config.max_cost_usd:
+                raise RunStopped("Reported usage exceeded the estimated budget. Stopping.")
             if response.get("status") != "completed" or not response.get("output"):
                 raise RunStopped(f"The {stage} answer was cut off or empty.")
             return _output_text(response["output"])

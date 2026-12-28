@@ -19,6 +19,8 @@ from types import SimpleNamespace
 from pydantic import Field
 
 from injury_analysis.errors import InjuryAnalysisError
+from injury_analysis.models.native import NativeReport, JudgedReport, _check_evidence
+from injury_analysis.provenance import file_sha256
 from injury_analysis.models.schemas import (
     APIModel,
     BodySide,
@@ -32,7 +34,7 @@ from injury_analysis.models.schemas import (
     SecondLookArtifact,
 )
 from injury_analysis.video.frames import FrameManifest
-from injury_analysis.region_scoring import Reference, RegionScore, region_summary, region_totals, score_regions
+from injury_analysis.region_scoring import Reference, RegionScore, region_summary, region_totals, score_regions, structure_match, _words
 
 _FRAME_REFERENCE = re.compile(r"\b[fr]\d{3,}\b")
 
@@ -107,6 +109,24 @@ class RunScore:
 
 
 @dataclass
+class NativeScore:
+    """Earlier native reports have free-text names without a structured location ranking."""
+
+    run: str
+    event_id: str
+    annotator: str
+    architecture: str
+    mock: bool
+    first_hypothesis: str | None
+    side_correct: bool | None
+    structure_correct: bool | None
+    false_alarm: bool | None
+
+
+ScoreRow = RunScore | RegionScore | NativeScore
+
+
+@dataclass
 class _RunClip:
     angle: str
     video_sha256: str
@@ -120,9 +140,9 @@ def load_annotations(path: Path) -> AnnotationSet:
         raise InjuryAnalysisError(f"Could not read labels from {path}: {exc}") from exc
 
 
-def score_runs(run_dirs: list[Path], annotations: AnnotationSet, *, errors: list[str] | None = None) -> tuple[list[AngleScore], list[RunScore | RegionScore]]:
+def score_runs(run_dirs: list[Path], annotations: AnnotationSet, *, errors: list[str] | None = None) -> tuple[list[AngleScore], list[ScoreRow]]:
     angle_rows: list[AngleScore] = []
-    run_rows: list[RunScore | RegionScore] = []
+    run_rows: list[ScoreRow] = []
     paths = list(dict.fromkeys(path.resolve() for path in run_dirs))
     names = Counter(path.name for path in paths)
     for index, run_dir in enumerate(paths, 1):
@@ -150,9 +170,52 @@ _REQUIRED = (
 )
 
 
-def score_run(run_dir: Path, annotations: AnnotationSet) -> tuple[list[AngleScore], list[RunScore | RegionScore]]:
-    if (run_dir / "region_report.json").exists() or (run_dir / "judge_decision.json").exists():
+def _native_scores(directory: Path, config: dict, labels: AnnotationSet) -> list[NativeScore]:
+    if config["status"] != "completed" or type(config["mock"]) is not bool:
+        raise InjuryAnalysisError("Expected a completed native video run.")
+    digests = config.get("evidence_sha256")
+    if "evidence_sha256" in config and not isinstance(digests, dict):
+        raise InjuryAnalysisError("Invalid evidence fingerprints.")
+    for artifact in ("decision_manifest.json", "native_report.json"):
+        if digests is not None and file_sha256(directory / artifact) != digests.get(artifact):
+            raise InjuryAnalysisError(f"Changed native artifact: {artifact}")
+    manifest = FrameManifest.model_validate_json((directory / "decision_manifest.json").read_text())
+    hashes = sorted(c.video_sha256 or "" for c in manifest.clips)
+    schema = NativeReport if config["architecture"] == "combined" else JudgedReport
+    result = schema.model_validate_json((directory / "native_report.json").read_text())
+    # Use the same evidence checks as generation, without opening any media.
+    _check_evidence(result, manifest)
+    picks = result.final_verdict.ranking
+    name = picks[0].name if picks else None
+    sides = set(_words(name or "").split()) & {"left", "right", "center"}
+    subjects = config.get("subjects") or []
+    scores = []
+    for event in labels.events:
+        if hashes != sorted(a.video_sha256 for a in event.angles):
+            continue
+        if event.subject and (not subjects or _words(event.subject) != _words(subjects[0])):
+            continue
+        ref = event.reference or Reference()
+        scores.append(NativeScore(directory.name, event.event_id, event.annotator, config["architecture"],
+                                  config["mock"], name, sides == {ref.side} if ref.side else None,
+                                  structure_match(name, ref), bool(picks) if ref.control else None))
+    if not scores:
+        raise InjuryAnalysisError("No labelled event matches the native run's videos and subject.")
+    return scores
+
+
+def score_run(run_dir: Path, annotations: AnnotationSet) -> tuple[list[AngleScore], list[ScoreRow]]:
+    path = run_dir / "run_config.json"
+    config = json.loads(path.read_text()) if path.is_file() else {}
+    if not isinstance(config, dict):
+        raise InjuryAnalysisError("Invalid run configuration.")
+    if config.get("architecture") in ("adaptive_finder", "sol_finder") or (
+        "architecture" not in config and
+        ((run_dir / "region_report.json").exists() or (run_dir / "judge_decision.json").exists())
+    ):
         return [], [*score_regions(run_dir, annotations)]
+    if config.get("mode") == "native_video":
+        return [], [*_native_scores(run_dir, config, annotations)]
     missing = [name for name in _REQUIRED if not (run_dir / name).is_file()]
     if missing:
         raise InjuryAnalysisError(f"{run_dir} is not a finished run. Missing: {', '.join(missing)}")
@@ -183,7 +246,7 @@ def score_run(run_dir: Path, annotations: AnnotationSet) -> tuple[list[AngleScor
         passes["second_look"], stage_frames["second_look"] = second_look
 
     angle_rows: list[AngleScore] = []
-    run_rows: list[RunScore | RegionScore] = []
+    run_rows: list[ScoreRow] = []
     for event in events:
         labels = {angle.video_sha256: angle for angle in event.angles}
         for stage, report in passes.items():
@@ -226,12 +289,22 @@ def _second_look_pass(run_dir: Path):
     return SimpleNamespace(observations=observations), review_manifest
 
 
-def summarize(angle_rows: list[AngleScore], run_rows: list[RunScore | RegionScore]) -> str:
+def summarize(angle_rows: list[AngleScore], run_rows: list[ScoreRow]) -> str:
     """Markdown summary per run and stage. Counts are shown so small samples are not overstated."""
     regions = [row for row in run_rows if isinstance(row, RegionScore)]
     legacy = [row for row in run_rows if isinstance(row, RunScore)]
-    if regions and not legacy:
-        return region_summary(regions)
+    native = [row for row in run_rows if isinstance(row, NativeScore)]
+    sections = [region_summary(regions)] if regions else []
+    if native:
+        header = "| Native run | Event | First hypothesis | Side | Structure | False alarm |"
+        table = [header, "|---|---|---|---|---|---|"]
+        for pick in native:
+            cells = [pick.run + (" (mock)" if pick.mock else ""), pick.event_id, pick.first_hypothesis or "abstained",
+                     _value(pick.side_correct), _value(pick.structure_correct), _value(pick.false_alarm)]
+            table.append("| " + " | ".join(" ".join(c.split()).replace("|", "/") for c in cells) + " |")
+        sections.append("\n".join(table) + "\n")
+    if not legacy:
+        return "\n".join(sections)
     lines = [
         "| Run | Stage | Onset found | Mean onset error (s) | Contact correct | Side correct |",
         "| --- | --- | --- | --- | --- | --- |",
@@ -262,10 +335,10 @@ def summarize(angle_rows: list[AngleScore], run_rows: list[RunScore | RegionScor
             f"{row.judge_claims_citing_uncited_frames}/{row.judge_claims} | {_value(row.model_calls)} | "
             f"{_value(row.input_tokens)} | {_value(row.output_tokens)} | {_value(row.model_latency_s)} |"
         )
-    return "\n".join(lines) + "\n" + ("\n" + region_summary(regions) if regions else "")
+    return "\n".join(lines) + "\n" + "\n".join(sections)
 
 
-def write_scores(path: Path, angle_rows: list[AngleScore], run_rows: list[RunScore | RegionScore], *,
+def write_scores(path: Path, angle_rows: list[AngleScore], run_rows: list[ScoreRow], *,
                  errors: list[str] | None = None) -> None:
     payload: dict = {
         "angles": [asdict(row) for row in angle_rows],

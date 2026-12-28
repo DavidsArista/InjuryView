@@ -194,7 +194,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Use ChatGPT-signed-in Codex for --a-plus. No API key or API fallback.")
     native.add_argument("--max-cost-usd", type=float, help="API spend limit across all turns (default 5)")
     native.add_argument("--max-duration", type=float, default=120, help="Maximum seconds per video")
-    native.add_argument("--max-frames", type=int, default=180, help="Total frames including repeat reads")
+    native.add_argument("--max-frames", type=int, default=180, help="Review frames including repeat reads. Adaptive planning separately uses up to 240 previews.")
     native.add_argument("--full-size-crops", action="store_true",
                         help="Never shrink a requested crop below source resolution (off by default)")
     native.add_argument("--mock", action="store_true", help="Exercise local reads with no API calls")
@@ -213,6 +213,10 @@ def build_parser() -> argparse.ArgumentParser:
     region.add_argument("--expect-window", metavar="START-END", help="Scoring only. Seconds a cited frame must fall in")
     region.add_argument("--live", action="store_true", help="Make the paid API calls")
     region.add_argument("--max-cost-usd", type=float, default=5.0, help="Estimated spend limit for this command")
+
+    benchmark = subparsers.add_parser("benchmark", help="Rescore and verify the public six-case export locally")
+    benchmark.add_argument("--offline", action="store_true", required=True, help="Use saved predictions only")
+    benchmark.add_argument("--eval-dir", type=Path, default=Path("eval"), help="Directory of benchmark fixtures")
 
     score = subparsers.add_parser(
         "score",
@@ -273,6 +277,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
+        if args.command == "benchmark":
+            from injury_analysis.benchmark import verify_benchmark
+
+            print(verify_benchmark(args.eval_dir))
+            return 0
         if args.command == "score":
             return _score(args)
         if args.command == "fingerprint":
@@ -387,6 +396,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _score(args) -> int:
+    if args.output is not None:
+        target = args.output.resolve()
+        if target == args.annotations.resolve() or any(target.is_relative_to(run.resolve()) for run in args.runs):
+            raise InjuryAnalysisError("Write scores outside the run directories, separately from the labels.")
     annotations = load_annotations(args.annotations)
     errors: list[str] = []
     angle_rows, run_rows = score_runs(list(args.runs), annotations, errors=errors)

@@ -284,8 +284,23 @@ def check_assessment(mechanism: Mechanism, ranking: list[LocationGuess], injurie
     return errors
 
 
+# These fields are forwarded to another assessment. Reject explicit recommendations
+# and diagnostic labels here even though ordinary wording issues are only warnings.
+_STEERING = re.compile(
+    r"\b(?:hypothes\w*|rank(?:s|ed|ing)?|first choice|best guess|top pick|diagnos\w*|"
+    r"sprains?|strains?|fractures?|contusions?|ruptures?|tears?|torn|dislocations?|"
+    r"acl|pcl|mcl|ucl|syndesmo\w*)\b", re.I,
+)
+
+
+def injury_wording(injuries: InjuryComparison) -> list[str]:
+    # Names deliberately contain terms such as "strain". Check the explanatory prose.
+    return [injuries.rationale, *(text for g in injuries.ranking
+                                  for text in (g.support, g.against, g.reaction_evidence))]
+
+
 def check_review(review: RegionReview | ContactReview, shown: FrameManifest) -> tuple[list[str], list[str]]:
-    """Structure problems are errors. Medical wording is only a warning, so it never costs a run."""
+    """Reject invalid evidence and explicit hints to the judge. Flag other wording separately."""
     errors = []
     known = shown.by_id().keys()
     counts: Counter[tuple[str, str]] = Counter((row.region, row.side) for row in review.rows)
@@ -315,7 +330,11 @@ def check_review(review: RegionReview | ContactReview, shown: FrameManifest) -> 
     text = [review.rationale, *review.limitations]
     if isinstance(review, ContactReview):
         errors.extend(check_assessment(review.mechanism, review.ranking, review.injuries, known))
+        forwarded = [*review.limitations, *(t for r in review.rows for t in (r.contact, r.afterward, r.equipment))]
+        if any(_STEERING.search(t) for t in forwarded):
+            errors.append("Keep diagnostic labels and ranking hints out of rows and limitations.")
         text.extend(review.mechanism.wording())
+        text.extend(injury_wording(review.injuries))
     for row in review.rows:
         text.extend((row.contact, row.afterward, row.equipment))
     for guess in review.ranking:

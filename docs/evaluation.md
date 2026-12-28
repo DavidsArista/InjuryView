@@ -52,7 +52,15 @@ The judge accounted for $2.08 of $5.62 in completed runs (37%). The first review
 
 The initial comparison was scored manually. An offline recheck using the [retrospective reference labels](../eval/architecture-c-labels.json) reproduced the side, region and structure comparisons from the local artifacts. Those labels were written after seeing the results. [How to score future cases](scoring.md) explains how to separate labels from model input and handle uninjured controls.
 
-The [public export](../eval/architecture-c.json) includes the source video hashes and recorded token counts. Historical commit IDs are null because the runs preceded Git version capture. A later commit cannot identify the exact uncommitted code that produced them. Reproducing the automated scoring requires the local run artifacts.
+The [public export](../eval/architecture-c.json) includes the source video hashes and recorded token counts. Historical commit IDs are null because the runs preceded Git version capture. A later commit cannot identify the exact uncommitted code that produced them. From the repository root, run the same regression check as CI.
+
+```bash
+python -m injury_analysis benchmark --offline
+```
+
+It joins both versions to labels by video hash, checks call totals, scores each exported first injury and compares outcomes, judge changes, completion, known costs and timing with [expected metrics](../eval/expected_metrics.json). Richardson counts toward attempts and spend in both versions. Its reference lacks a structure, so neither version has a sixth eligible injury match. The previous mean covers all six completions. The paired cost table above uses the same five cases in both versions.
+
+The export has no independent location ranking, evidence table or frame citations. Use [score](scoring.md) with the original run directories to check those. Neither command runs inference.
 
 ## What would make this stronger?
 

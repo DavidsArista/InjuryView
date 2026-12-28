@@ -23,6 +23,7 @@ from injury_analysis.models.validation import validate_native_investigation, val
 from injury_analysis.stages.isolation import assert_safe_prompt
 from injury_analysis.stages.materials import subject_block
 from injury_analysis.video.native import VideoLibrary
+from injury_analysis.video.frames import FrameManifest
 
 MAX_TURNS = 8
 OUTPUT_LIMIT = 8192
@@ -166,12 +167,11 @@ def _decode(output: list[dict], schema: type[_Response]) -> _Response:
 
 def _parse(output: list[dict], library: VideoLibrary, *, combined: bool = True) -> NativeEvidence:
     result = _decode(output, NativeReport if combined else NativeEvidence)
-    _check_evidence(result, library)
+    _check_evidence(result, library.manifest)
     return result
 
 
-def _check_evidence(result: NativeEvidence, library: VideoLibrary) -> None:
-    manifest = library.manifest
+def _check_evidence(result: NativeEvidence, manifest: FrameManifest) -> None:
     if isinstance(result, NativeReport):
         errors = validate_native_verdict(result.final_verdict, manifest, result.review())
     else:

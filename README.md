@@ -27,7 +27,7 @@ Both choices were tentative. A deliberate slide and a cramp remained plausible. 
 
 ![Architecture C follows three stages. A planner selects frames, a reviewer checks 16 body regions, and a judge ranks the evidence without seeing the reviewer's picks.](assets/architecture.svg)
 
-The current experiment, **Architecture C**, keeps an overview of every angle and adds close-ups where competing explanations might differ. FFmpeg extracts the images locally. A separate judge sees the same images, observation table and limitations. The reviewer's rankings stay hidden. Both assessments use the same model and can share errors.
+The current experiment, **Architecture C**, keeps an overview of every angle and adds close-ups where competing explanations might differ. FFmpeg extracts the images locally. A separate judge sees the same images, observation table and limitations. The judge receives no ranking fields. A text filter checks the shared observations for explicit ranking hints, though the wording can still bias the judge. Both assessments use the same model and can share errors.
 
 [Explore Architecture C](docs/architecture.md) · [Compare earlier approaches](docs/research-history/README.md)
 
@@ -37,7 +37,7 @@ The current experiment, **Architecture C**, keeps an overview of every angle and
 
 Why the cutoff matters here is visible in the [earlier evaluation](docs/research-history/OPUS_ARCHITECTURE_REVIEW.md#7-independently-verified-performance). Across earlier workflows, the leading structure matched in **7 of 7** scored runs on older plays and **3 of 14** on later plays. The groups included repeated cases, different footage and different model settings. That gap raises a question about recognition without establishing its cause.
 
-The five completed Architecture C runs averaged **166 seconds** and **$1.12** in estimated API usage, including a judge on every run. [See the cases, costs and scoring rules](docs/evaluation.md) or [score a saved run offline](docs/scoring.md).
+The five completions averaged **166 seconds** and **$1.12** in estimated API usage. All six attempts used **$6.51** in known estimated charges. The failed judge requests returned no usage figures. [See the cases, costs and scoring rules](docs/evaluation.md) or [score a saved run offline](docs/scoring.md).
 
 ## Try it offline
 
@@ -51,12 +51,15 @@ source .venv/bin/activate
 python -m pip install uv==0.11.21
 uv sync --locked --extra dev --inexact
 
+python -m injury_analysis benchmark --offline
 python -m injury_analysis make-fixture --output data/fixtures/synthetic.mp4
 python -m injury_analysis native-video --adaptive-finder --judge-policy always --mock \
   --video data/fixtures/synthetic.mp4 --output runs/demo
 ```
 
-Open `runs/demo/report.md` for the summary and `runs/demo/details.md` for the frame links. Expect **No supported injury area**. This scripted demo runs the extraction and reporting code without credentials, model calls or API charges. Use a fresh output directory for each run.
+**Check the published numbers.** From the repository root, `python -m injury_analysis benchmark --offline` scores the [saved first choices](eval/architecture-c.json) against [retrospective labels](eval/architecture-c-labels.json). CI checks both versions against [expected metrics](eval/expected_metrics.json). Expect **5/6 completed, reviewer 3/5, judge 5/5** for the updated version. This checks scoring and accounting without footage, credentials or new inference. It cannot measure performance on unseen plays.
+
+**Run the synthetic demo.** Open `runs/demo/report.md` for the summary and `runs/demo/details.md` for the frame links. Expect **No supported injury area**. This scripted demo runs the extraction and reporting code without credentials, model calls or API charges. Use a new or empty output directory for each run. See the [CLI limits](docs/cli.md#requirements) for video size, duration checks and resume behavior.
 
 Before using a real clip, read the [paid run instructions](docs/architecture.md#run-your-own-clip) and [privacy notes](docs/limitations.md#footage-privacy-and-costs). The plain `native-video` command defaults to Architecture A. Pass `--adaptive-finder` to select C.
 

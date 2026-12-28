@@ -191,6 +191,19 @@ def test_spend_limit_stops_before_the_next_review(tmp_path, saved_run, monkeypat
     assert len(sent) == 1
 
 
+def test_overrun_on_final_replay_is_recorded_and_stops(tmp_path, saved_run, monkeypatch):
+    from injury_analysis.stages import region_replay
+
+    sent = _install(monkeypatch, ANSWERS)
+    price = region_replay._cost
+    monkeypatch.setattr(region_replay, "_cost", lambda model, i, o: 6.0 if o == 1000 else price(model, i, o))
+    out = tmp_path / "out"
+    with pytest.raises(RunStopped, match="exceeded"):
+        _run(saved_run, out, live=True, arms=["full-table"])
+    assert len(sent) == 1
+    assert json.loads((out / "full-table/run-01/usage.json").read_text())["estimated_cost_usd"] == 6
+
+
 def test_a_cut_off_answer_counts_as_a_miss(tmp_path, saved_run, monkeypatch):
     _install(monkeypatch, ANSWERS, status="incomplete")
     text = _run(saved_run, tmp_path / "out", live=True, arms=["full-table"])
@@ -249,3 +262,13 @@ def test_command_line(tmp_path, saved_run, capsys):
     assert "3 reviews left" in capsys.readouterr().out
     assert json.loads((out / "test_config.json").read_text())["scoring_only"]["region"] == "ankle_foot"
     assert main([*base, "--expect-window", "1.0-1.5"]) == 2
+
+
+def test_invalid_table_is_never_counted_as_a_hit(tmp_path, saved_run, monkeypatch):
+    shown = replay_reads(saved_run, [], tmp_path, full=False).manifest
+    bad = _review(unresolved_share=10)
+    row = grade(json.dumps(bad), shown, table=True, expected=Expectation("ankle_foot", "left"))
+    assert row["status"] == "invalid" and row["reported"] is False and row["top_region"] is None
+    _install(monkeypatch, {**ANSWERS, "region_review": bad})
+    text = _run(saved_run, tmp_path / "out", live=True, arms=["full-table"])
+    assert "| full-table | 1 | 0 | 0 of 1 |" in text

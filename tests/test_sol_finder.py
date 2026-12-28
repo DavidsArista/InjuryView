@@ -821,3 +821,132 @@ def test_judge_corrected_and_worsened_pairs(tmp_path, video, monkeypatch):
                  "--output", str(scores)]) == 0
     impact = json.loads(scores.read_text())["region_totals"]["judge_impact"]
     assert impact == dict(corrected=1, worsened=1, unchanged=0, denominator=2)
+
+
+@pytest.mark.parametrize("name", [
+    "Contusion, no evidence of high ankle sprain",
+    "High ankle sprain ruled out",
+    "Not syndesmotic",
+    "Syndesmotic sprain vs. contusion",
+    "Contusion or high ankle sprain",
+    "Syndesmotic sprain / contusion",
+    "Right high ankle sprain",
+])
+def test_negated_ambiguous_or_contradictory_pick_is_a_miss(name):
+    from injury_analysis.region_scoring import Reference, assess
+
+    answer = ContactReview.model_validate(_table(injuries=_comparison(ranking=[_injury(name)])))
+    ref = Reference(side="left", region="ankle_foot", structure="syndesmotic", aliases=["high ankle"])
+    assert assess(answer, ref).first_choice_correct is False
+
+
+@pytest.mark.parametrize("name", ["High ankle sprain", "Left ankle syndesmotic sprain", "Syndesmosis injury"])
+def test_canonical_pick_matches_without_case_specific_aliases(name):
+    from injury_analysis.region_scoring import Reference, assess
+
+    answer = ContactReview.model_validate(_table(injuries=_comparison(ranking=[_injury(name)])))
+    result = assess(answer, Reference(side="left", region="ankle_foot", structure="syndesmotic"))
+    assert result.structure_id == "ankle_syndesmosis" and result.first_choice_correct
+
+
+@pytest.mark.parametrize("field", ["limitations", "contact", "afterward", "equipment"])
+def test_judge_never_receives_explicit_reviewer_pick(tmp_path, video, monkeypatch, field):
+    bad = _table()
+    leak = "My leading hypothesis is left ankle sprain."
+    if field == "limitations":
+        bad[field] = [leak]
+    else:
+        bad["rows"][0][field] = leak
+    sent = _install(monkeypatch, table=[bad, _table()])
+    assert _run(video, tmp_path / "run") == 0
+    assert len(sent) == 4 and sent[-1]["text"]["format"]["name"] == "native_judge"
+    assert leak not in json.dumps(sent[-1])
+
+
+def test_injury_explanation_warnings_cover_both_assessments(tmp_path, video, monkeypatch):
+    risky = _comparison(rationale="This is a confirmed diagnosis. Recovery time is 6 weeks.")
+    sent = _install(monkeypatch, table=[_table(injuries=risky)], verdict=[_verdict(injuries=risky)])
+    out = tmp_path / "risk"
+    assert _run(video, out) == 0 and len(sent) == 3
+    warnings = json.loads((out / "region_report.json").read_text())["wording_warnings"]
+    for stage in ("region review", "judge"):
+        assert any(w.startswith(stage) for w in warnings)
+
+
+@pytest.mark.parametrize("stage,spend", [("plan", 0), ("table", .24)])
+def test_stopped_before_judge_keeps_attempt_and_usage(tmp_path, video, monkeypatch, stage, spend):
+    sent = _install(monkeypatch, **{stage: [500]})
+    out = tmp_path / "failed"
+    assert _run(video, out) == 2
+    row = _score_case(tmp_path, out, video, dict(control=True))
+    assert row["status"] == "stopped" and row["reviewer"] is None and row["judge"] is None
+    totals = json.loads((tmp_path / "scores.json").read_text())["region_totals"]
+    assert totals["completion"] == {"count": 0, "denominator": 1, "rate": 0}
+    assert totals["cost"]["known_spend_usd"] == pytest.approx(spend)
+    assert totals["cost"]["unknown_runs"] == 1
+    assert totals["judge"]["first_choice"]["denominator"] == 0
+    assert len(sent) == (1 if stage == "plan" else 2)
+
+
+def test_score_checks_report_digest_and_revalidates_old_citations(tmp_path, video, monkeypatch):
+    from injury_analysis.evaluation import load_annotations, score_run
+    from injury_analysis.errors import InjuryAnalysisError
+
+    _install(monkeypatch)
+    out = tmp_path / "predictions"
+    assert _run(video, out) == 0
+    _score_case(tmp_path, out, video, dict(control=True))
+    labels = load_annotations(tmp_path / "annotations.json")
+    report = out / "region_report.json"
+    original = report.read_text()
+    report.write_text(original.replace("Lateral ankle sprain", "Contusion"))
+    with pytest.raises(InjuryAnalysisError, match="prediction report changed"):
+        score_run(out, labels)
+    config = out / "run_config.json"
+    data = json.loads(config.read_text())
+    del data["report_sha256"]
+    config.write_text(json.dumps(data))
+    for key in ("first_review", "verdict"):
+        changed = json.loads(original)
+        changed[key]["ranking"][0]["frame_ids"] = ["f9999"]
+        report.write_text(json.dumps(changed))
+        with pytest.raises(InjuryAnalysisError, match="unknown frame"):
+            score_run(out, labels)
+    report.write_text(original)
+    for filename, message in (("judge_decision.json", "judge evidence"), ("usage.jsonl", "usage log")):
+        artifact = out / filename
+        saved = artifact.read_text()
+        artifact.write_text("{}" + "\n")
+        with pytest.raises(InjuryAnalysisError, match=message):
+            score_run(out, labels)
+        artifact.write_text(saved)
+    (out / "first_review.json").write_text("{}")
+    with pytest.raises(InjuryAnalysisError, match="first review changed"):
+        score_run(out, labels)
+
+
+def test_adaptive_preview_and_review_limits_are_separate(tmp_path, video):
+    out = tmp_path / "limits"
+    assert _run(video, out, "--mock", "--max-frames", "4") == 0
+    config = json.loads((out / "run_config.json").read_text())
+    preview = json.loads((out / "previews/decision_manifest.json").read_text())
+    review = json.loads((out / "decision_manifest.json").read_text())
+    assert len(review["frames"]) <= config["max_frames"] == 4
+    assert 4 < len(preview["frames"]) <= config["max_preview_frames"] == 240
+
+
+def test_final_overrun_is_recorded_and_never_reported_as_success(tmp_path, video, monkeypatch):
+    sent = _install(monkeypatch)
+    cost = sol._cost
+    # Simulate a final actual charge above the admission estimate.
+    def pricing(model, inputs, outputs):
+        if len(sent) == 3 and outputs == 1000:
+            return 6.0
+        return cost(model, inputs, outputs)
+
+    monkeypatch.setattr(sol, "_cost", pricing)
+    out = tmp_path / "overrun"
+    assert _run(video, out) == 2 and len(sent) == 3
+    saved = json.loads((out / "run_config.json").read_text())
+    assert saved["status"] == "partial" and saved["known_estimated_cost_usd"] == pytest.approx(6.48)
+    assert "budget" in saved["judge_error"] and saved["final_source"] == "review"

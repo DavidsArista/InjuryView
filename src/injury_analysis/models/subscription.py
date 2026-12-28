@@ -208,7 +208,7 @@ class SubscriptionPlusSession:
         sheets = _sheets(library)
         evidence = self._review(library, sheets, "native_investigator", OBSERVE,
                                 subject_block(self.config.subjects), NativeEvidence, self.effort,
-                                lambda e: _check_evidence(e, library))
+                                lambda e: _check_evidence(e, library.manifest))
         (library.directory / "native_evidence.json").write_text(evidence.model_dump_json(indent=2) + "\n")
         request = _judge_request(library, evidence, self.config.subjects, system=self.judge_system)
         verdict = self._review(library, sheets, "native_judge", request.system, request.user_text,

@@ -47,6 +47,10 @@ The analyzer is not told a public injury outcome, and it is not given a preferre
 
 ## Requirements
 
+Use a new or empty output directory. To reuse an `analyze` run, pass `--resume` with its original video and sampling settings. Keep that directory dedicated to one run and free of symbolic links. Rebuilding replaces generated files by name. Older images can remain, so follow the current manifest. Architecture C uses [judge recovery](architecture.md#recover-a-partial-judge) separately.
+
+Each input clip is limited to 2 GiB, 60,000 source frames, 4,096 pixels per side and 4,096 × 2,160 pixels in total. The duration check also applies when the container lacks a duration. FFmpeg and ffprobe commands through the video runner have a 120-second timeout and a 32 MiB captured output limit.
+
 - Python 3.11+
 - FFmpeg 5.1 or later with `ffmpeg` and `ffprobe` on `PATH`
 - For subscription A+, install the Codex CLI and sign in with ChatGPT. Other live modes
@@ -139,8 +143,10 @@ python -m injury_analysis native-video \
   judge's inputs, `video_reads.jsonl` for requests and frame IDs,
   `decision_manifest.json` for source timestamps, and `usage.jsonl` for live estimates.
   A stopped run can contain prepared frames that never reached the model. Check
-  `run_config.json` for completion. The original multi-stage `score` and `--judges-only`
-  commands require the separate observer and candidate artifacts produced by `analyze`.
+  `run_config.json` for completion. The offline `score` command reads the saved architecture.
+  For completed native runs with free-text rankings it checks the first hypothesis for explicit
+  side, normalized structure and false alarms on controls. These scores stay separate from
+  [Architecture C totals](scoring.md). The Pro `--judges-only` option requires `analyze` artifacts.
 
 ### Architecture A+ · Video preparation and two Astra reviews
 
@@ -283,7 +289,9 @@ Each ranked injury includes `possible_onset` and `reaction_evidence`. The
 summary shows these for the leading guess. The detailed report links the
 phase observations to the frames and shows every candidate's timing.
 
-Each angle keeps a light overview. Contact gets up to 10 whole-player frames/s and
+The planner can use up to 240 preview frames across angles. The separate
+`--max-frames` setting limits the review set shared with the judge. A repeated
+request can send the same images again. Each angle keeps a light overview. Contact gets up to 10 whole-player frames/s and
 a burst of up to 30 frames/s within half a second of the chosen peak on either side.
 The burst follows the contact area anywhere on the player. If the finder cannot
 localize it, the burst uses the whole player. Reaction and exit use up to 6 and
@@ -311,8 +319,10 @@ python -m injury_analysis native-video --adaptive-finder --mock \
 
 Removing `--mock` starts a paid run. [Identify the player](#identify-the-player) and set a spending limit
 with `--max-cost-usd`. Each stage allows one correction for structural errors.
-Medical wording alone never triggers a correction. The budget is checked before
-each generation. If a requested judge cannot fit, the run stops and keeps the
+An explicit ranking hint or diagnostic label in rows or limitations shared
+with the judge can trigger a correction. Other wording warnings are advisory.
+The estimated budget is checked before generation and after usage returns.
+A response can exceed the estimate. Its cost stays recorded and the run stops. If a requested judge cannot fit, the run stops and keeps the
 saved responses. Percentages are uncalibrated.
 
 For a partial judge, [follow the recovery instructions](architecture.md#recover-a-partial-judge).

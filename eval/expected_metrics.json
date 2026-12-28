@@ -1,0 +1,36 @@
+{
+  "previous": {
+    "attempted": 6,
+    "completed": 6,
+    "first_choices": {
+      "williams-long": [false, false],
+      "milton": [false, false],
+      "purdy": [true, true],
+      "parsons": [true, true],
+      "rodgers": [true, true],
+      "richardson": [null, null]
+    },
+    "judge_impact": {"corrected": 0, "worsened": 0, "unchanged": 5, "denominator": 5},
+    "known_usd": 5.8453175,
+    "unknown_charges": 0,
+    "completed_mean_usd": 0.9742196,
+    "completed_mean_seconds": 168.6805
+  },
+  "updated": {
+    "attempted": 6,
+    "completed": 5,
+    "first_choices": {
+      "williams-long": [false, true],
+      "milton": [false, true],
+      "purdy": [true, true],
+      "parsons": [true, true],
+      "rodgers": [true, true],
+      "richardson": [null, null]
+    },
+    "judge_impact": {"corrected": 2, "worsened": 0, "unchanged": 3, "denominator": 5},
+    "known_usd": 6.51424,
+    "unknown_charges": 1,
+    "completed_mean_usd": 1.12374,
+    "completed_mean_seconds": 166.2856
+  }
+}

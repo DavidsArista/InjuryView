@@ -98,7 +98,7 @@ def _split(total: int, count: int, index: int) -> int:
 
 
 def _anchors(library: VideoLibrary, scout: Scout) -> dict[str, float]:
-    _check_evidence(scout, library)
+    _check_evidence(scout, library.manifest)
     by_id = library.manifest.by_id()
     anchors = {}
     for frame_id in scout.anchors:

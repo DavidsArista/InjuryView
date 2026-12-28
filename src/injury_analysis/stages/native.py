@@ -12,10 +12,11 @@ from injury_analysis.errors import RunStopped
 from injury_analysis.models.native import MAX_TURNS, NativeReport, NativeSession
 from injury_analysis.models.native_muse import MuseSession, OVERVIEW, FOCUS, EXTRA
 from injury_analysis.models.native_plus import PlusSession, OVERVIEW_LIMIT, BEFORE, AFTER, PREPARATION_TURNS
-from injury_analysis.models.native_sol import FINDER_EFFORT, FINDER_OUTPUT_LIMIT, AdaptiveSession, JudgePolicy
+from injury_analysis.models.native_sol import FINDER_EFFORT, FINDER_OUTPUT_LIMIT, PREVIEW_LIMIT, AdaptiveSession, JudgePolicy
 from injury_analysis.models.schemas import JudgedVerdict, NativeVerdict
 from injury_analysis.models.subscription import SubscriptionPlusSession
 from injury_analysis.models.validation import mentioned_frame_ids
+from injury_analysis.provenance import file_sha256
 from injury_analysis.stages.adaptive_checkpoint import evidence_hashes, git_version, usage_summary, verify_resume
 from injury_analysis.stages.region_report import render_region_details, render_region_summary
 from injury_analysis.video.native import VideoLibrary
@@ -177,7 +178,7 @@ def run_native_video(config: RunConfig, effort: str, *, combined: bool = False,
                         focus_frames=FOCUS, extra_frames=EXTRA, max_additional_looks=1)
     if isinstance(session, AdaptiveSession):
         settings.update(architecture="adaptive_finder", finder_model=ASTRA_MODEL, finder_effort=FINDER_EFFORT,
-                        finder_output_limit=FINDER_OUTPUT_LIMIT,
+                        finder_output_limit=FINDER_OUTPUT_LIMIT, max_preview_frames=PREVIEW_LIMIT,
                         judge_policy=session.judge_policy, max_turns=2, max_finder_attempts=2,
                         max_judge_attempts=0 if session.judge_policy == "never" else 2)
     if a_plus:
@@ -208,6 +209,8 @@ def run_native_video(config: RunConfig, effort: str, *, combined: bool = False,
         (directory / "details.md").write_text(_render_details(result, library, session) + notes)
         prefix = "Subscription A+ · Codex with ChatGPT · Silent frame review\n\n" if subscription else ""
         (directory / "report.md").write_text(prefix + render_summary(result.final_verdict, mock=config.mock) + notes)
+        settings["evidence_sha256"] = {name: file_sha256(directory / name)
+                                       for name in ("native_report.json", "decision_manifest.json")}
         settings["status"] = "completed"
         return session.spent
     finally:
@@ -252,7 +255,8 @@ def _run_adaptive(session: AdaptiveSession, settings: dict, resume: bool, raise_
             recorded = True
             settings.update(final_source=report.final_source, judge_reasons=report.judge_reasons,
                             judge_fingerprint=session.judge_fingerprint, judge_error=report.judge_error,
-                            evidence_sha256=evidence_hashes(directory))
+                            evidence_sha256=evidence_hashes(directory),
+                            report_sha256=file_sha256(directory / "region_report.json"))
             (directory / "details.md").write_text(render_region_details(report, library, session))
             (directory / "report.md").write_text(render_region_summary(report, mock=session.config.mock))
             if report.judge_error:

@@ -13,11 +13,11 @@ from pydantic import BaseModel, Field, model_validator
 
 from injury_analysis.errors import InjuryAnalysisError
 from injury_analysis.models.native import _output_text
-from injury_analysis.models.native_sol import RegionReport
+from injury_analysis.models.native_sol import RegionReport, check_verdict
 from injury_analysis.models.region_table import ROWS, ContactReview, Region, Side, check_review
 from injury_analysis.models.schemas import APIModel
 from injury_analysis.provenance import file_sha256
-from injury_analysis.stages.adaptive_checkpoint import usage_summary
+from injury_analysis.stages.adaptive_checkpoint import evidence_hashes, usage_summary
 from injury_analysis.video.frames import FrameManifest
 
 if TYPE_CHECKING:
@@ -55,6 +55,7 @@ class AssessmentScore:
     injury_type: str | None
     injury_side: str | None
     injury_region: str | None
+    structure_id: str | None
     rankings_disagree: bool | None
     side_correct: bool | None
     region_correct: bool | None
@@ -104,6 +105,59 @@ class _LegacyReport(BaseModel):
     judge_error: str | None = None
 
 
+# Parse a single affirmative label, never search the explanation for an answer.
+# The identifiers and vocabulary are independent of the case under evaluation.
+_STRUCTURES = {
+    "acl": ("acl", "anterior cruciate ligament"),
+    "pcl": ("pcl", "posterior cruciate ligament"),
+    "mcl": ("mcl", "medial collateral ligament"),
+    "ucl": ("ucl", "ulnar collateral ligament"),
+    "lcl": ("lcl", "lateral collateral ligament"),
+    "achilles": ("achilles", "achilles tendon"),
+    "hamstring": ("hamstring", "hamstrings", "hamstring muscle"),
+    "quadriceps": ("quadriceps", "quadriceps muscle", "quad"),
+    "ankle_syndesmosis": ("high ankle", "syndesmosis", "syndesmotic", "ankle syndesmotic",
+                          "syndesmotic ankle", "ankle syndesmosis", "distal tibiofibular syndesmosis"),
+    "lateral_ankle": ("lateral ankle",),
+}
+_IDS = {term: key for key, terms in _STRUCTURES.items() for term in terms}
+_AMBIGUOUS = re.compile(
+    r"\b(?:no|not|without|unlikely|negative|absent|intact|denies|ruled?|excluded?|"
+    r"versus|vs|and|or|either|rather|but|instead|cannot|unclear|alternative)\b"
+)
+
+
+def structure_id(name: str | None) -> str | None:
+    """Conservative normalization for both references and saved free-text picks."""
+    if not name or re.search(r"[/;,+&?]", name):
+        return None
+    text = _words(name)
+    # A single structure with uncertain severity is still a single structure.
+    text = re.sub(r" sprain or tear$", " sprain", text)
+    if _AMBIGUOUS.search(text):
+        return None
+    text = re.sub(r"^(?:possible |suspected )?(?:left |right |center )?(?:torn |ruptured )?", "", text)
+    text = re.sub(r" (?:injury|strain|sprain|tear|rupture|contusion|fracture)$", "", text)
+    for prefix in ("", "knee ", "elbow ", "medial elbow ", "thigh ", "ankle "):
+        if text.startswith(prefix):
+            term = text[len(prefix):]
+            if term in _IDS:
+                return _IDS[term]
+            # A long name followed by its own abbreviation, e.g. "… ligament (ACL)".
+            long, _, short = term.rpartition(" ")
+            if long in _IDS and _IDS[long] == short:
+                return short
+    # Unlisted structures require an exact normalized name or supplied alias.
+    return text.replace(" ", "_") or None
+
+
+def structure_match(name: str | None, ref: Reference) -> bool | None:
+    if not ref.structure:
+        return None
+    predicted = structure_id(name)
+    return predicted is not None and predicted in {structure_id(t) for t in [ref.structure, *ref.aliases]}
+
+
 def assess(answer, ref: Reference) -> AssessmentScore | None:
     if answer is None:
         return None
@@ -116,16 +170,15 @@ def assess(answer, ref: Reference) -> AssessmentScore | None:
     name = first.injury_type if first else None
     side_ok = side == ref.side if ref.side else None
     region_ok = region == ref.region if ref.region else None
-    structure_ok = None
-    if ref.structure and answer.injuries is not None:
-        words = f" {_words(name or '')} "
-        structure_ok = any(f" {_words(term)} " in words for term in [ref.structure, *ref.aliases])
+    structure_ok = structure_match(name, ref) if answer.injuries is not None else None
+    if name and set(_words(name).split()).intersection({"left", "right"}) - {pair[0]}:
+        structure_ok = False if structure_ok is not None else None
     correct = None
     if None not in (side_ok, region_ok, structure_ok):
         correct = pair == (ref.side, ref.region) and structure_ok
     return AssessmentScore(
         side=side, region=region, injury_type=name, injury_side=pair[0], injury_region=pair[1],
-        rankings_disagree=pair != (side, region) if first else None,
+        structure_id=structure_id(name), rankings_disagree=pair != (side, region) if first else None,
         side_correct=side_ok, region_correct=region_ok, structure_correct=structure_ok,
         first_choice_correct=correct, false_alarm=location is not None if ref.control else None,
     )
@@ -136,27 +189,59 @@ def score_regions(directory: Path, annotations: AnnotationSet) -> list[RegionSco
         config = json.loads((directory / "run_config.json").read_text())
         if not isinstance(config, dict) or type(config.get("mock")) is not bool:
             raise InjuryAnalysisError("Invalid run configuration or missing mock status.")
-        manifest = FrameManifest.model_validate_json((directory / "decision_manifest.json").read_text())
-        hashes = {c.clip_id: c.video_sha256 or "" for c in manifest.clips}
-        if not hashes or not all(hashes.values()) or hashes != config.get("video_sha256", hashes):
-            raise InjuryAnalysisError("Missing or inconsistent video fingerprints.")
-        if config.get("evidence_sha256", {}).get("decision_manifest.json") not in (
-            None, file_sha256(directory / "decision_manifest.json")
-        ):
-            raise InjuryAnalysisError("Saved frame manifest changed after analysis.")
+        status = config["status"]
+        digests = config.get("evidence_sha256", {})
+        if not isinstance(digests, dict):
+            raise InjuryAnalysisError("Invalid evidence fingerprints.")
         path = directory / "region_report.json"
+        if status not in ("completed", "partial", "stopped") or (not path.exists() and status != "stopped"):
+            raise InjuryAnalysisError("Incomplete or missing Architecture C report.")
+        manifest_path = directory / "decision_manifest.json"
+        # A planner failure predates the decision manifest. Source hashes are
+        # captured from the previews before any paid generation.
+        if manifest_path.is_file():
+            manifest = FrameManifest.model_validate_json(manifest_path.read_text())
+            hashes = {c.clip_id: c.video_sha256 or "" for c in manifest.clips}
+            if digests.get("decision_manifest.json") not in (
+                None, file_sha256(manifest_path)
+            ):
+                raise InjuryAnalysisError("Saved frame manifest changed after analysis.")
+        elif status == "stopped" and not path.exists():
+            manifest = FrameManifest(broad_fps=0, focused_fps=0, frames=[])
+            hashes = config.get("video_sha256", {})
+        else:
+            raise InjuryAnalysisError("Missing decision manifest.")
+        if not isinstance(hashes, dict) or not hashes or not all(hashes.values()) or hashes != config.get("video_sha256", hashes):
+            raise InjuryAnalysisError("Missing or inconsistent video fingerprints.")
+        if config.get("report_sha256") and file_sha256(path) != config["report_sha256"]:
+            raise InjuryAnalysisError("Saved prediction report changed after analysis.")
         schema = _LegacyReport if config.get("architecture") == "sol_finder" else RegionReport
         report = schema.model_validate_json(path.read_text()) if path.exists() else None
-        status = config["status"]
-        if status not in ("completed", "partial", "stopped") or (not report and status != "stopped"):
-            raise InjuryAnalysisError("Incomplete or missing Architecture C report.")
+        if isinstance(report, RegionReport):
+            errors = check_review(report.first_review, manifest)[0]
+            if report.verdict:
+                errors.extend(check_verdict(report.verdict, manifest))
+            if errors:
+                raise InjuryAnalysisError("Invalid saved evidence. " + " ".join(errors))
+            saved = directory / "first_review.json"
+            digest = digests.get(saved.name)
+            if (digest and file_sha256(saved) != digest) or (
+                saved.exists() and ContactReview.model_validate_json(saved.read_text()) != report.first_review
+            ):
+                raise InjuryAnalysisError("Saved first review changed or disagrees with the report.")
+            if "evidence_sha256" in config and digests != evidence_hashes(directory):
+                raise InjuryAnalysisError("Saved judge evidence changed after analysis.")
         if report and (report.final_source != config.get("final_source", report.final_source)
                        or (report.final_source == "judge") != (report.verdict is not None)):
             raise InjuryAnalysisError("Inconsistent judge verdict and final source.")
         if report and (status == "partial") != bool(report.judge_error):
             raise InjuryAnalysisError("Inconsistent partial report.")
         reviewer = report.first_review if report else None
-        if report is None and (directory / "judge_decision.json").is_file():
+        if report is None and (directory / "first_review.json").is_file():
+            reviewer = ContactReview.model_validate_json((directory / "first_review.json").read_text())
+            if check_review(reviewer, manifest)[0]:
+                raise InjuryAnalysisError("Unvalidated first review in stopped run.")
+        elif report is None and (directory / "judge_decision.json").is_file():
             # Older interrupted judge runs only kept the raw validated review.
             answers = sorted((directory / "responses").glob("region_review-*.json"))
             if answers:
@@ -215,6 +300,8 @@ def _repeatability(rows: list[RegionScore], stage: str) -> dict:
         if score is None:
             continue
         p = row.provenance
+        if "subjects" not in p:  # Rank-only exports cannot establish comparable repeats.
+            continue
         key = (row.event_id, list(p["video_sha256"].items()), p["subjects"],
                p["architecture"], p["model"], p["finder_model"], p["finder_effort"], p["effort"],
                p["judge_policy"], p["judge_effort"], p["full_size_crops"], p["max_frames"], p["git_commit"])
@@ -232,6 +319,9 @@ def region_totals(rows: list[RegionScore]) -> dict:
     unique = [r for r in runs.values() if r.run not in conflicts]
     totals: dict = dict(runs=len(runs), excluded_mocks=len({r.run for r in rows if r.mock}),
                         conflicting_labels=sorted(conflicts))
+    totals["completion"] = _rate([r.status == "completed" for r in runs.values()])
+    totals["statuses"] = {status: sum(r.status == status for r in runs.values())
+                          for status in ("completed", "partial", "stopped")}
     for stage in ("reviewer", "judge"):
         scores = [s for r in unique if (s := getattr(r, stage)) is not None]
         totals[stage] = dict(
@@ -290,6 +380,8 @@ def region_summary(rows: list[RegionScore]) -> str:
             lines.append("| " + " | ".join(" ".join(cell.split()).replace("|", "/") for cell in cells) + " |")
     totals = region_totals(rows)
     lines += ["", f"Architecture C totals · {totals['runs']} runs · {totals['excluded_mocks']} mock runs excluded",
+              f"Completed · {rate(totals['completion'])} · {totals['statuses']['partial']} partial · "
+              f"{totals['statuses']['stopped']} stopped",
               f"Conflicting labels excluded from performance scores · {len(totals['conflicting_labels'])}",
               "", "| Stage | Available | Side | Region | Structure | Injury match | False alarms | Abstentions | Repeat agreement |",
               "|---|---|---|---|---|---|---|---|---|"]
@@ -308,5 +400,5 @@ def region_summary(rows: list[RegionScore]) -> str:
               "Stage means · " + " · ".join(f"{key} {usd(v['mean_usd'])} ({v['runs']} runs)"
                                              for key, v in cost["stages"].items()),
               "", "— means unscored. Injury match uses the top injury’s own side, region and structure.",
-              "Structure uses the supplied terms. Inspect ambiguous wording manually."]
+              "Structure uses normalized names and aliases. Ambiguous labels receive no credit."]
     return "\n".join(lines) + "\n"

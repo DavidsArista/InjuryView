@@ -1,0 +1,76 @@
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from injury_analysis.cli import main
+from injury_analysis.provenance import file_sha256
+
+
+PUBLIC = Path(__file__).resolve().parents[1] / "eval"
+
+
+def test_benchmark_reproduces_both_comparisons_without_local_runs(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert main(["benchmark", "--offline", "--eval-dir", str(PUBLIC)]) == 0
+    text = capsys.readouterr().out
+    assert "previous · 6/6 completed · reviewer 3/5 · judge 3/5" in text
+    assert "updated · 5/6 completed · reviewer 3/5 · judge 5/5" in text
+    assert "$6.51424 known · 1 with unknown charges" in text
+
+
+@pytest.mark.parametrize("change", ["prediction", "spend", "hash", "missing", "duplicate", "expected"])
+def test_benchmark_rejects_drift(change, tmp_path):
+    for name in ("architecture-c.json", "architecture-c-labels.json", "expected_metrics.json"):
+        shutil.copyfile(PUBLIC / name, tmp_path / name)
+    export = tmp_path / "architecture-c.json"
+    cases = json.loads(export.read_text())
+    run = cases[0]["updated"]
+    if change == "prediction":
+        run["judge"]["injury_type"] = "Contusion, no evidence of hamstring strain"
+    elif change == "spend":
+        run["calls"][0]["estimated_cost_usd"] = 0
+    elif change == "hash":
+        run["video_sha256"]["sideline"] = "a" * 64
+    elif change == "missing":
+        cases.pop()
+    elif change == "duplicate":
+        cases.append(cases[0])
+    else:
+        (tmp_path / "expected_metrics.json").write_text("{}")
+    export.write_text(json.dumps(cases))
+    assert main(["benchmark", "--offline", "--eval-dir", str(tmp_path)]) == 2
+
+
+@pytest.mark.parametrize("extra", [[], ["--combined"]])
+def test_native_score_uses_native_artifacts_without_pooling_with_c(tmp_path, synthetic_video, extra):
+    out = tmp_path / "native"
+    assert main(["native-video", "--mock", "--video", str(synthetic_video), "--output", str(out), *extra]) == 0
+    labels = tmp_path / "annotations.json"
+    labels.write_text(
+        json.dumps(
+            {
+                "events": [
+                    dict(
+                        event_id="play",
+                        annotator="a",
+                        reference={"control": True},
+                        angles=[dict(video_sha256=file_sha256(synthetic_video))],
+                    )
+                ]
+            }
+        )
+    )
+    scores = tmp_path / "scores.json"
+    args = ["score", "--annotations", str(labels), "--runs", str(out), "--output", str(scores)]
+    assert main(args) == 0
+    data = json.loads(scores.read_text())
+    assert data["runs"][0]["mock"] and data["runs"][0]["false_alarm"] is False
+    assert "region_totals" not in data
+    for target in (labels, out / "native_report.json"):
+        before = target.read_bytes()
+        assert main([*args[:-1], str(target)]) == 2
+        assert target.read_bytes() == before
+    (out / "native_report.json").write_text("{}")
+    assert main(args) == 2
