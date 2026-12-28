@@ -13,7 +13,7 @@ from injury_analysis.errors import InjuryAnalysisError
 class ClipSpec(BaseModel):
     """One local camera angle. The label is sent to the model. The path is not."""
 
-    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True, allow_inf_nan=False)
 
     video_path: Path
     label: str
@@ -38,7 +38,7 @@ class ClipSpec(BaseModel):
 
 
 class RunConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True, allow_inf_nan=False)
 
     video_path: Path
     output_dir: Path

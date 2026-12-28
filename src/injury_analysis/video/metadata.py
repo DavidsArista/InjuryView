@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -8,6 +9,16 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from injury_analysis.errors import InjuryAnalysisError
 from injury_analysis.video.ffmpeg import require_ffmpeg, run_command
+
+
+MAX_VIDEO_BYTES = 2 * 1024**3
+MAX_PIXELS = 4096 * 2160
+MAX_SOURCE_FRAMES = 60_000
+
+
+def _check_dimensions(width: int, height: int) -> None:
+    if max(width, height) > 4096 or width * height > MAX_PIXELS:
+        raise InjuryAnalysisError("Video dimensions exceed the 4096-pixel side or 4096×2160 area limit.")
 
 
 class VideoMetadata(BaseModel):
@@ -42,6 +53,7 @@ class ProbedFrame:
     time_s: float
     width: int
     height: int
+    duration_s: float | None = None
 
 
 def inspect_video(
@@ -53,6 +65,8 @@ def inspect_video(
     require_ffmpeg()
     if not path.is_file():
         raise InjuryAnalysisError(f"Video file does not exist: {path}")
+    if path.stat().st_size > MAX_VIDEO_BYTES:
+        raise InjuryAnalysisError("Video exceeds the 2 GiB input limit.")
     if path.stat().st_size <= 0:
         raise InjuryAnalysisError(f"Video file is empty: {path}")
 
@@ -80,8 +94,11 @@ def inspect_video(
 
     width = _require_int(stream.get("width"), "width")
     height = _require_int(stream.get("height"), "height")
+    _check_dimensions(width, height)
     rate_raw = str(stream.get("avg_frame_rate") or stream.get("r_frame_rate") or "")
     frame_rate = _parse_rate(rate_raw)
+    if not math.isfinite(frame_rate) or frame_rate <= 0:
+        raise InjuryAnalysisError("Invalid video frame rate.")
     time_base = str(stream.get("time_base") or "")
     if not time_base:
         raise InjuryAnalysisError("ffprobe did not report a video time base")
@@ -91,7 +108,9 @@ def inspect_video(
     if duration is None:
         duration = _optional_float(stream.get("duration"))
     nb_frames = _optional_int(stream.get("nb_frames"))
-    if duration is not None and duration <= 0:
+    if nb_frames is not None and nb_frames > MAX_SOURCE_FRAMES:
+        raise InjuryAnalysisError("Video exceeds the source frame limit.")
+    if duration is not None and (not math.isfinite(duration) or duration <= 0):
         raise InjuryAnalysisError(f"Video duration is not positive: {path.name}")
     if (
         duration is not None
@@ -111,10 +130,16 @@ def inspect_video(
     )
     if not frames:
         raise InjuryAnalysisError(f"No decodable video frames found in {path.name}")
-    if duration is None or duration <= 0:
-        duration = frames[-1].time_s
-    if duration <= 0:
+    # PTS marks the beginning of the last frame, not the end of the clip.
+    last = frames[-1]
+    observed_end = last.time_s + (last.duration_s or 0)
+    if duration is None:
+        duration = last.time_s + (last.duration_s or 1 / frame_rate)
+    if duration <= 0 or not math.isfinite(duration):
         raise InjuryAnalysisError(f"Video duration is not positive: {path.name}")
+
+    if max_duration_s is not None and max(duration, observed_end) > max_duration_s + 1e-6:
+        raise InjuryAnalysisError(f"Observed clip duration exceeds the limit of {max_duration_s:.1f}s.")
 
     metadata = VideoMetadata(
         video_path=str(path.resolve()),
@@ -149,13 +174,15 @@ def _probe_frames(
             "v:0",
             "-show_frames",
             "-show_entries",
-            "frame=best_effort_timestamp_time,pts_time,width,height",
+            "frame=best_effort_timestamp_time,pts_time,width,height,duration_time,pkt_duration_time",
             "-of",
             "json",
             str(path),
         ]
     )
     raw_frames = payload.get("frames") or []
+    if len(raw_frames) > MAX_SOURCE_FRAMES:
+        raise InjuryAnalysisError("Video exceeds the source frame limit.")
     probed: list[ProbedFrame] = []
     for raw in raw_frames:
         pts = _optional_float(raw.get("best_effort_timestamp_time"))
@@ -168,6 +195,12 @@ def _probe_frames(
             )
         width = _optional_int(raw.get("width")) or fallback_width
         height = _optional_int(raw.get("height")) or fallback_height
+        _check_dimensions(width, height)
+        if not math.isfinite(pts - container_start_s):
+            raise InjuryAnalysisError("Invalid presentation timestamp.")
+        duration = _optional_float(raw.get("duration_time")) or _optional_float(raw.get("pkt_duration_time"))
+        if duration is not None and (not math.isfinite(duration) or duration < 0):
+            raise InjuryAnalysisError("Invalid frame duration.")
         probed.append(
             ProbedFrame(
                 index=len(probed),
@@ -175,6 +208,7 @@ def _probe_frames(
                 time_s=pts - container_start_s,
                 width=width,
                 height=height,
+                duration_s=duration,
             )
         )
     probed.sort(key=lambda frame: (frame.time_s, frame.index))
@@ -186,6 +220,7 @@ def _probe_frames(
             time_s=frame.time_s,
             width=frame.width,
             height=frame.height,
+            duration_s=frame.duration_s,
         )
         for index, frame in enumerate(probed)
     ]

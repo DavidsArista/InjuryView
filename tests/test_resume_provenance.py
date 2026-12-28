@@ -54,11 +54,13 @@ def test_resume_refuses_frames_from_a_different_video(two_videos, tmp_path):
     first, second = two_videos
     output = tmp_path / "run"
     run_pipeline(_config(first, output), adapter=MockModelAdapter())
+    saved_config = (output / "run_config.json").read_text()
     saved_metadata = (output / "metadata.json").read_text()
     saved_usage = (output / "usage.jsonl").read_text()
 
     with pytest.raises(InjuryAnalysisError, match="not the file the saved frames came from"):
         run_pipeline(_config(second, output, resume=True), adapter=MockModelAdapter())
+    assert (output / "run_config.json").read_text() == saved_config
     assert (output / "metadata.json").read_text() == saved_metadata
     assert (output / "usage.jsonl").read_text() == saved_usage
     assert len(saved_usage.splitlines()) == 4
@@ -137,13 +139,13 @@ def test_changed_sheet_layout_rebuilds_sheets_and_reruns_the_observer(synthetic_
 def test_stale_prompt_logs_are_removed_and_invocations_are_logged(synthetic_video, tmp_path):
     output = tmp_path / "run"
     prompts = output / "prompts"
-    prompts.mkdir(parents=True)
-    (prompts / "observer_retry1.txt").write_text("from an older invocation")
-
     run_pipeline(_config(synthetic_video, output), adapter=MockModelAdapter())
+    (prompts / "candidate_retry_notes.txt").write_text("keep")
+    (prompts / "candidate_retry1.txt").write_text("from an older invocation")
     run_pipeline(_config(synthetic_video, output, resume=True), adapter=MockModelAdapter())
 
-    assert not (prompts / "observer_retry1.txt").exists()
+    assert not (prompts / "candidate_retry1.txt").exists()
+    assert (prompts / "candidate_retry_notes.txt").read_text() == "keep"
     assert (prompts / "observer.txt").is_file()
     lines = [json.loads(line) for line in (output / "invocations.jsonl").read_text().splitlines()]
     assert [line["status"] for line in lines] == ["completed", "completed"]

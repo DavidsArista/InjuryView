@@ -376,7 +376,7 @@ def test_a_run_without_the_flag_removes_a_stale_second_look(synthetic_video, tmp
     run_pipeline(_config(synthetic_video, output), adapter=MockModelAdapter())
     assert (output / "second_look.json").is_file()
     adapter = MockModelAdapter()
-    run_pipeline(_config(synthetic_video, output, second_look=False), adapter=adapter)
+    run_pipeline(_config(synthetic_video, output, second_look=False, resume=True), adapter=adapter)
     assert "second_look" not in [call.stage for call in adapter.calls]
     assert not (output / "second_look.json").exists()
     assert "## 3b." not in (output / "report.md").read_text()

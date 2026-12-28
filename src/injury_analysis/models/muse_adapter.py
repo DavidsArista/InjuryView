@@ -139,8 +139,7 @@ def _json_payload(response, stage: str) -> dict:
         text = text.strip()
     payload = _load_json_object(text)
     if payload is None:
-        preview = " ".join(text.split())[:240]
-        raise InjuryAnalysisError(f"{stage} response was not valid JSON. Response began: {preview}")
+        raise InjuryAnalysisError(f"{stage} response was not valid JSON.")
     if not isinstance(payload, dict):
         raise InjuryAnalysisError(f"{stage} response JSON was not an object")
     return payload

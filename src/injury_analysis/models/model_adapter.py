@@ -7,7 +7,7 @@ from typing import Generic, Protocol, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from injury_analysis.errors import InjuryAnalysisError, RunStopped
+from injury_analysis.errors import InjuryAnalysisError, RunStopped, safe_error
 from injury_analysis.video.frames import FrameManifest
 
 
@@ -58,7 +58,14 @@ class UsageRecorder:
         try:
             return self.adapter.complete(request)
         except Exception as exc:
-            error = f"{type(exc).__name__}: {exc}"[:500]
+            error = safe_error(exc)
+            if not isinstance(exc, (InjuryAnalysisError, ValidationError)):
+                # The SDK exception body may include the original request or response.
+                from anthropic import AnthropicError
+                from openai import OpenAIError
+
+                if isinstance(exc, (AnthropicError, OpenAIError)):
+                    raise RunStopped(f"{request.stage} request failed ({error}).") from None
             raise
         finally:
             usage = getattr(self.adapter, "last_usage", None) or {}
@@ -103,7 +110,7 @@ def complete_with_retry(adapter: ModelAdapter, request: ModelRequest[ResponseT],
         except RunStopped:
             raise
         except ValidationError as exc:
-            last_errors = [f"Response did not match the schema: {exc}"[:4000]]
+            last_errors = [f"Schema error: {e['type']}" for e in exc.errors()[:5]]
         except InjuryAnalysisError as exc:
             last_errors = [str(exc)[:4000]]
         else:

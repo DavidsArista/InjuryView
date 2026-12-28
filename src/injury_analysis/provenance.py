@@ -43,8 +43,9 @@ def write_prompts(output_dir: Path, requests: list[ModelRequest], name: str | No
     prompt_dir.mkdir(parents=True, exist_ok=True)
     stage = name or requests[0].stage
     # Drop logs from an earlier invocation so every file matches the saved artifact.
-    for stale in [prompt_dir / f"{stage}.txt", *prompt_dir.glob(f"{stage}_retry*.txt")]:
-        stale.unlink(missing_ok=True)
+    for stale in prompt_dir.glob(f"{stage}_retry*.txt"):
+        if stale.stem.removeprefix(f"{stage}_retry").isdecimal():
+            stale.unlink(missing_ok=True)
     for index, request in enumerate(requests):
         suffix = "" if index == 0 else f"_retry{index}"
         (prompt_dir / f"{stage}{suffix}.txt").write_text(render_prompt_log(request))

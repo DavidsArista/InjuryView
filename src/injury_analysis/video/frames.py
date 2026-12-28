@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 from typing import Literal
 
@@ -212,8 +211,8 @@ def extract_frames(
         max_frames=max_frames,
     )
     frames_dir = output_dir / "frames"
-    if reset_dir and frames_dir.exists():
-        shutil.rmtree(frames_dir)
+    if reset_dir and frames_dir.exists() and any(frames_dir.iterdir()):
+        raise InjuryAnalysisError("Refusing to replace an existing frames directory.")
     frames_dir.mkdir(parents=True, exist_ok=True)
     _extract_selected_jpegs(
         video_path,

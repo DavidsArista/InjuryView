@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import math
-import shutil
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -23,8 +22,6 @@ def build_contact_sheets(
     if columns < 1 or frames_per_sheet < 1:
         raise InjuryAnalysisError("Contact sheet layout must use positive sizes")
     sheets_dir = output_dir / directory
-    if sheets_dir.exists():
-        shutil.rmtree(sheets_dir)
     sheets_dir.mkdir(parents=True, exist_ok=True)
 
     records: list[ContactSheetRecord] = []

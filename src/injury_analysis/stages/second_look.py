@@ -13,7 +13,6 @@ saved and reported. Pro mode also sends this evidence to the candidate and decis
 from __future__ import annotations
 
 import re
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -190,7 +189,6 @@ def run_second_look(
     max_frames: int = 36,
     blind: ObserverReport | None = None,
 ) -> tuple[SecondLookArtifact, FrameManifest, list[list[ModelRequest]]]:
-    shutil.rmtree(output_dir / DIRECTORY, ignore_errors=True)
     (output_dir / DIRECTORY / "frames").mkdir(parents=True, exist_ok=True)
     plans, skipped = plan_windows(
         observer,

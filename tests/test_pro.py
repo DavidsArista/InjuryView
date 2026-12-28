@@ -337,7 +337,7 @@ def test_pro_missing_keys_and_budget_fail_before_inference(synthetic_video, tmp_
     assert main(args) == 2
     monkeypatch.setenv("OPENAI_API_KEY", "fake-astra")
     monkeypatch.setenv("MODEL_API_KEY", "fake-muse")
-    assert main(args + ["--max-cost-usd", "0.001"]) == 2
+    assert main(args + ["--resume", "--max-cost-usd", "0.001"]) == 2
     record = json.loads((tmp_path / "invocations.jsonl").read_text().splitlines()[-1])
     assert record["usage"]["model_calls"] == 0
     assert record["usage"]["estimated_cost_usd"] == 0

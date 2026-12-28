@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -123,7 +122,6 @@ def stage_manifest(
     images, new contact sheets are built from them alone, so unrelated frames are not sent.
     """
     directory = f"stage_sheets/{stage}"
-    shutil.rmtree(output_dir / directory, ignore_errors=True)
     frames = [frame for frame in manifest.frames if frame.frame_id in frame_ids]
     if not frames:
         raise InjuryAnalysisError(f"No cited frames are available for the {stage} stage")

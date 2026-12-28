@@ -11,7 +11,7 @@ from pathlib import Path
 
 from injury_analysis.config import RunConfig, load_project_env
 from injury_analysis.constants import TIMESTAMP_AUTHORITY
-from injury_analysis.errors import InjuryAnalysisError
+from injury_analysis.errors import InjuryAnalysisError, safe_error
 from injury_analysis.models.anthropic_adapter import AnthropicAdapter
 from injury_analysis.models.muse_adapter import MuseAdapter
 from injury_analysis.models.openai_adapter import OpenAIAdapter
@@ -60,12 +60,22 @@ def run_pipeline(config: RunConfig, adapter: ModelAdapter | None = None) -> Pipe
         if not path.is_file():
             raise InjuryAnalysisError(f"Video file does not exist: {path}")
     output_dir = config.output_dir
+    if config.resume:
+        if not (output_dir / "run_config.json").is_file() or not (output_dir / "frame_manifest.json").is_file():
+            raise InjuryAnalysisError("Resume requires a previous analyze run with its frame manifest.")
+        if any(path.is_symlink() for path in output_dir.rglob("*")):
+            raise InjuryAnalysisError("Cannot resume an output directory containing symbolic links.")
+    elif output_dir.exists() and (not output_dir.is_dir() or any(output_dir.iterdir())):
+        raise InjuryAnalysisError("Use a new or empty output directory, or --resume a previous analyze run.")
     output_dir.mkdir(parents=True, exist_ok=True)
     review_images = load_checkpoint(config) if config.judges_only else []
     stages: dict[str, str] = {}
     recorder: UsageRecorder | None = None
     started = time.perf_counter()
-    _write_run_config(config, status="running")
+    # Keep the last valid configuration intact until resume preflight succeeds.
+    started_run = not config.resume
+    if started_run:
+        _write_run_config(config, status="running")
     try:
         if config.clips:
             metadata, manifest = _inspect_clips(config, output_dir)
@@ -80,6 +90,9 @@ def run_pipeline(config: RunConfig, adapter: ModelAdapter | None = None) -> Pipe
             manifest = _frames(config, output_dir, metadata, probed)
             # Written after the resume check so a refused resume leaves the saved metadata alone.
             _write_model(output_dir / "metadata.json", metadata)
+        if config.resume:
+            _write_run_config(config, status="running")
+            started_run = True
         _write_model(output_dir / "frame_manifest.json", manifest)
         logger.info("Using %s extracted frames", len(manifest.frames))
 
@@ -273,13 +286,15 @@ def run_pipeline(config: RunConfig, adapter: ModelAdapter | None = None) -> Pipe
         logger.info("Wrote %s", report_path)
         return PipelineResult(output_dir=output_dir, report_path=report_path, adapter=active)
     except Exception as exc:
+        if not started_run:
+            raise
         _write_usage(output_dir, recorder)
         _write_run_config(
             config,
             status="failed",
             stages=stages,
             usage=_usage_totals(recorder, started),
-            error=str(exc),
+            error=safe_error(exc),
         )
         raise
 
@@ -512,7 +527,7 @@ def _require_same_clips(manifest: FrameManifest, config: RunConfig) -> None:
     )
     if not same:
         raise InjuryAnalysisError(
-            "Saved frames were extracted with different angles or sampling. Re-run without --resume."
+            "Saved frames were extracted with different angles or sampling. Re-run in a new directory without --resume."
         )
     for saved_clip, clip in zip(manifest.clips, config.clips, strict=True):
         _require_same_video(saved_clip.video_sha256, clip.video_path, f"Angle {clip.label}")
@@ -555,11 +570,11 @@ def _require_same_video(saved_sha256: str | None, video_path: Path, label: str) 
     if saved_sha256 is None:
         raise InjuryAnalysisError(
             "Saved frames have no video fingerprint because an older version extracted them. "
-            "Re-run without --resume."
+            "Re-run in a new directory without --resume."
         )
     if saved_sha256 != file_sha256(video_path):
         raise InjuryAnalysisError(
-            f"{label} is not the file the saved frames came from. Re-run without --resume, "
+            f"{label} is not the file the saved frames came from. Re-run in a new directory without --resume, "
             "or use a new --output directory."
         )
 
@@ -599,7 +614,7 @@ def _require_same_sampling(manifest: FrameManifest, config: RunConfig) -> None:
     )
     if not same:
         raise InjuryAnalysisError(
-            "Saved frames were extracted with different sampling settings. Re-run without --resume."
+            "Saved frames were extracted with different sampling settings. Re-run in a new directory without --resume."
         )
 
 
