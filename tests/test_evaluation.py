@@ -279,3 +279,35 @@ def test_example_labels_file_is_valid():
     example = Path(__file__).resolve().parents[1] / "eval" / "annotations.example.json"
     labels = AnnotationSet.model_validate_json(example.read_text())
     assert labels.events and labels.events[0].angles
+
+
+def test_failed_resume_cannot_score_previous_judge(synthetic_video, tmp_path):
+    class FailingAdapter(MockModelAdapter):
+        def complete(self, request):
+            raise RuntimeError("interrupted")
+
+    out = tmp_path / "legacy"
+    config = RunConfig(video_path=synthetic_video, output_dir=out, mock=True)
+    run_pipeline(config, adapter=MockModelAdapter())
+    labels = _labels(sha=file_sha256(synthetic_video))
+    assert score_run(out, labels)[1]
+    old = (out / "judge_report.json").read_bytes()
+    with pytest.raises(RuntimeError, match="interrupted"):
+        run_pipeline(config.model_copy(update={"resume": True}), adapter=FailingAdapter())
+    assert (out / "judge_report.json").read_bytes() == old
+    assert json.loads((out / "run_config.json").read_text())["status"] == "failed"
+    with pytest.raises(InjuryAnalysisError, match="failed analyze"):
+        score_run(out, labels)
+
+
+@pytest.mark.parametrize("name", [
+    "Left ACL (anterior cruciate ligament) tear", "Partial ACL tear",
+    "Left anterior cruciate ligament (ACL) tear", "Left partial ACL tear",
+])
+def test_structure_ignores_severity_and_alias_order(name):
+    from injury_analysis.region_scoring import Reference, structure_match
+
+    ref = Reference(structure="ACL")
+    assert structure_match(name, ref)
+    assert not structure_match("ACL (posterior cruciate ligament) tear", ref)
+    assert not structure_match("No partial ACL tear", ref)

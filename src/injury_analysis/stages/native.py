@@ -209,8 +209,10 @@ def run_native_video(config: RunConfig, effort: str, *, combined: bool = False,
         (directory / "details.md").write_text(_render_details(result, library, session) + notes)
         prefix = "Subscription A+ · Codex with ChatGPT · Silent frame review\n\n" if subscription else ""
         (directory / "report.md").write_text(prefix + render_summary(result.final_verdict, mock=config.mock) + notes)
-        settings["evidence_sha256"] = {name: file_sha256(directory / name)
-                                       for name in ("native_report.json", "decision_manifest.json")}
+        artifacts = ["native_report.json", "decision_manifest.json"]
+        if a_plus:
+            artifacts.append("preparation/plan.json")
+        settings["evidence_sha256"] = {name: file_sha256(directory / name) for name in artifacts}
         settings["status"] = "completed"
         return session.spent
     finally:

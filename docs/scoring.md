@@ -45,6 +45,8 @@ python -m injury_analysis score --annotations runs/labels.json \
   --runs runs/play-01 --output runs/scores.json
 ```
 
+Labels always use the original source hashes. For A+, the scorer maps each prepared angle back to its original through `preparation/plan.json`. New A+ runs record the plan digest. Legacy `analyze` runs with a recorded status must have completed successfully, even when older reports remain after a failed resume.
+
 ## Read the output
 
 The terminal prints each stage and the JSON `runs` array keeps each event and annotator. Two rankings can legitimately disagree. A reviewer might rank the right knee first by location and still pick a left ankle sprain as the most plausible specific injury. Its top injury must use one of the ranked locations.

@@ -60,6 +60,13 @@ _LOAD_WORDS = (r"pinn\w*|trapp\w*|caught|under\w*|beneath|weight|on top|lands?|l
                r"loaded|contact\w*|falls? (?:on|across|over)")
 
 
+_NEGATIVE_LOAD = re.compile(
+    r"\b(?:no|not|never|without|neither|nor|absent|denied|unlikely|unclear|cannot|couldn['’]t|"
+    r"wasn['’]t|didn['’]t|isn['’]t|doesn['’]t|free of)\b", re.IGNORECASE
+)
+_LOAD = re.compile(rf"\b(?:{_LOAD_WORDS})\b", re.IGNORECASE)
+
+
 @dataclass(frozen=True)
 class Expectation:
     """Used for scoring after the answers are saved. Never part of a request."""
@@ -186,7 +193,11 @@ def grade(answer: str, manifest: FrameManifest, *, table: bool, expected: Expect
         for finding in review.findings:
             text = f"{finding.claim} {finding.rationale}"
             if part.search(text):
-                hit = side.search(text) and re.search(rf"\b(?:{_LOAD_WORDS})\b", text, re.IGNORECASE)
+                # Require affirmative evidence in one clause. Unrelated loads in
+                # the rationale cannot turn a negated observation into a hit.
+                clauses = re.split(r"[.;!?\n]|\bbut\b", finding.claim + ". " + finding.rationale, flags=re.I)
+                hit = any(part.search(c) and side.search(c) and not _NEGATIVE_LOAD.search(c)
+                          and _LOAD.search(c) for c in clauses)
                 row["reported"] |= bool(hit) and finding.verdict.value != "not_visible" and in_window(finding.frame_ids)
                 row["excerpts"].append(f"{text} [{', '.join(finding.frame_ids)}]")
     return row

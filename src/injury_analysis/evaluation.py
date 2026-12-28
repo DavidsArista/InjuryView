@@ -180,7 +180,21 @@ def _native_scores(directory: Path, config: dict, labels: AnnotationSet) -> list
         if digests is not None and file_sha256(directory / artifact) != digests.get(artifact):
             raise InjuryAnalysisError(f"Changed native artifact: {artifact}")
     manifest = FrameManifest.model_validate_json((directory / "decision_manifest.json").read_text())
-    hashes = sorted(c.video_sha256 or "" for c in manifest.clips)
+    if config["architecture"] == "a_plus":
+        # Reference labels identify the originals. The decision manifest refers
+        # to different, trimmed and re-encoded videos from the preparation stage.
+        plan = directory / "preparation/plan.json"
+        if digests is not None and file_sha256(plan) != digests.get("preparation/plan.json"):
+            raise InjuryAnalysisError("Changed A+ preparation plan.")
+        records = json.loads(plan.read_text())["clips"]
+        if not isinstance(records, list) or len(records) != len(manifest.clips):
+            raise InjuryAnalysisError("A+ source mapping is incomplete.")
+        for record, clip in zip(records, manifest.clips, strict=True):
+            if record["label"] != clip.clip_id or record["prepared_file"] != Path(clip.video_path or "").name:
+                raise InjuryAnalysisError("A+ preparation plan disagrees with the decision manifest.")
+        hashes = sorted(record["source_sha256"] for record in records)
+    else:
+        hashes = sorted(c.video_sha256 or "" for c in manifest.clips)
     schema = NativeReport if config["architecture"] == "combined" else JudgedReport
     result = schema.model_validate_json((directory / "native_report.json").read_text())
     # Use the same evidence checks as generation, without opening any media.
@@ -216,6 +230,10 @@ def score_run(run_dir: Path, annotations: AnnotationSet) -> tuple[list[AngleScor
         return [], [*score_regions(run_dir, annotations)]
     if config.get("mode") == "native_video":
         return [], [*_native_scores(run_dir, config, annotations)]
+    # Historic fixtures predate status recording. A failed resume can leave all
+    # the previous prediction files in place alongside the new usage record.
+    if config.get("status", "completed") != "completed":
+        raise InjuryAnalysisError("Cannot score an unfinished or failed analyze invocation.")
     missing = [name for name in _REQUIRED if not (run_dir / name).is_file()]
     if missing:
         raise InjuryAnalysisError(f"{run_dir} is not a finished run. Missing: {', '.join(missing)}")

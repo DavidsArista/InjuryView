@@ -222,7 +222,12 @@ def test_grading(tmp_path, saved_run):
     next(r for r in early["rows"] if r["loaded"] == "yes")["frame_ids"] = ["f001"]
     assert not grade(json.dumps(early), shown, table=True, expected=expected)["reported"]
     assert grade("{}", shown, table=True, expected=expected)["status"] == "invalid"
-    for claim, hit in (("A defender lands on the left foot.", True), ("A defender lands on the right foot.", False),
+    for claim, hit in (("A defender lands on the left foot.", True),
+                       ("No defender lands on the left foot.", False),
+                       ("The left foot was never pinned.", False),
+                       ("The left foot is not trapped.", False),
+                       ("The left foot isn't trapped. The other foot is pinned.", False),
+                       ("The right foot is free but the left foot is pinned.", True), ("A defender lands on the right foot.", False),
                        ("The left foot is flat.", False), ("The left knee is under a defender.", False)):
         assert grade(json.dumps(_evidence(claim)), shown, table=False, expected=expected)["reported"] is hit, claim
 

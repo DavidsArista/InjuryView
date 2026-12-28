@@ -43,7 +43,7 @@ def test_benchmark_rejects_drift(change, tmp_path):
     assert main(["benchmark", "--offline", "--eval-dir", str(tmp_path)]) == 2
 
 
-@pytest.mark.parametrize("extra", [[], ["--combined"]])
+@pytest.mark.parametrize("extra", [[], ["--combined"], ["--a-plus"]])
 def test_native_score_uses_native_artifacts_without_pooling_with_c(tmp_path, synthetic_video, extra):
     out = tmp_path / "native"
     assert main(["native-video", "--mock", "--video", str(synthetic_video), "--output", str(out), *extra]) == 0
@@ -72,5 +72,13 @@ def test_native_score_uses_native_artifacts_without_pooling_with_c(tmp_path, syn
         before = target.read_bytes()
         assert main([*args[:-1], str(target)]) == 2
         assert target.read_bytes() == before
+    if "--a-plus" in extra:
+        plan = out / "preparation/plan.json"
+        original = plan.read_text()
+        assert json.loads(original)["clips"][0]["source_sha256"] == file_sha256(synthetic_video)
+        assert file_sha256(out / "preparation/angle1.mp4") != file_sha256(synthetic_video)
+        plan.write_text(original + " ")
+        assert main(args) == 2
+        plan.write_text(original)
     (out / "native_report.json").write_text("{}")
     assert main(args) == 2

@@ -136,17 +136,19 @@ def structure_id(name: str | None) -> str | None:
     text = re.sub(r" sprain or tear$", " sprain", text)
     if _AMBIGUOUS.search(text):
         return None
-    text = re.sub(r"^(?:possible |suspected )?(?:left |right |center )?(?:torn |ruptured )?", "", text)
+    text = re.sub(r"^(?:(?:possible|suspected|left|right|center|partial|complete|torn|ruptured) )+", "", text)
     text = re.sub(r" (?:injury|strain|sprain|tear|rupture|contusion|fracture)$", "", text)
     for prefix in ("", "knee ", "elbow ", "medial elbow ", "thigh ", "ankle "):
         if text.startswith(prefix):
             term = text[len(prefix):]
             if term in _IDS:
                 return _IDS[term]
-            # A long name followed by its own abbreviation, e.g. "… ligament (ACL)".
-            long, _, short = term.rpartition(" ")
-            if long in _IDS and _IDS[long] == short:
-                return short
+            # Accept a long name and its own abbreviation in either order.
+            # Never collapse two different structures into a single prediction.
+            if " " in term:
+                for left, right in (term.rsplit(" ", 1), term.split(" ", 1)):
+                    if left in _IDS and _IDS[left] == _IDS.get(right):
+                        return _IDS[left]
     # Unlisted structures require an exact normalized name or supplied alias.
     return text.replace(" ", "_") or None
 
