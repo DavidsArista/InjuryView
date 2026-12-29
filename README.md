@@ -65,6 +65,7 @@ uv sync --locked --extra dev --inexact
 
 python -m injury_analysis benchmark --offline
 python -m injury_analysis ablate --offline
+python -m injury_analysis frame-benchmark --offline
 python -m injury_analysis make-fixture --output data/fixtures/synthetic.mp4
 python -m injury_analysis native-video --adaptive-finder --judge-policy always --mock \
   --video data/fixtures/synthetic.mp4 --output runs/demo
@@ -72,7 +73,9 @@ python -m injury_analysis native-video --adaptive-finder --judge-policy always -
 
 **Check the published numbers.** From the repository root, `python -m injury_analysis benchmark --offline` scores the [saved first choices](eval/architecture-c.json) against [retrospective labels](eval/architecture-c-labels.json). CI checks both versions against [expected metrics](eval/expected_metrics.json). Expect **5/6 completed, reviewer 3/5, judge 5/5** for the updated version. This checks scoring and accounting without footage, credentials or new inference. It cannot measure performance on unseen plays.
 
-**Compare policies.** `python -m injury_analysis ablate --offline --json` shows each routing decision, selected result, cost and time. Both offline commands use only the files under `eval/`.
+**Compare policies.** `python -m injury_analysis ablate --offline --json` shows each routing decision, selected result, cost and time.
+
+**Compare frame caps.** Across five completed plays, a 90-frame cap retained **75 of 92** exact views cited for the top choices and saved an estimated **1.79%** against the 180 default. A 60-frame cap retained **17 of 92** and saved **14.14%**. The [frame benchmark](docs/evaluation.md#frame-efficiency) checks which views survive across four caps using saved metadata. It makes no model calls and cannot measure changes in accuracy.
 
 **Run the synthetic demo.** Open `runs/demo/report.md` for the summary and `runs/demo/details.md` for the frame links. Expect **No supported injury area**. This scripted demo runs the extraction and reporting code without credentials, model calls or API charges. Use a new or empty output directory for each run. See the [CLI limits](docs/cli.md#requirements) for video size, duration checks and resume behavior.
 

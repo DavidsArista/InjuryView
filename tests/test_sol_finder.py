@@ -973,3 +973,35 @@ def test_final_overrun_is_recorded_and_never_reported_as_success(tmp_path, video
     saved = json.loads((out / "run_config.json").read_text())
     assert saved["status"] == "partial" and saved["known_estimated_cost_usd"] == pytest.approx(6.48)
     assert "budget" in saved["judge_error"] and saved["final_source"] == "review"
+
+
+def test_frame_replay_uses_saved_plan_and_rejects_changed_baseline(tmp_path, video, monkeypatch):
+    from injury_analysis.benchmark import UpdatedExport
+    from injury_analysis.errors import InjuryAnalysisError
+    from injury_analysis.frame_benchmark import capture_runs, replay
+    from injury_analysis.provenance import file_sha256
+
+    sent = _install(monkeypatch)
+    out = tmp_path / "synthetic"
+    assert _run(video, out) == 0
+    calls = [json.loads(line) for line in (out / "usage.jsonl").read_text().splitlines()]
+    config = json.loads((out / "run_config.json").read_text())
+    assert config["max_frames"] == 180 and config["judge_policy"] == "auto"
+    review = ContactReview.model_validate_json((out / "first_review.json").read_text())
+    export = UpdatedExport.model_validate(dict(
+        status="completed", video_sha256={"clip": file_sha256(video)}, first_review=_injury(), judge=_injury(),
+        calls=calls, known_input_tokens=60000, known_output_tokens=3000, known_estimated_usd=.72,
+        wall_seconds=1.0, routing=sol.RoutingSignals.from_review(review),
+    ))
+    before = {p: file_sha256(p) for p in out.rglob("*") if p.is_file()}
+    result = capture_runs(tmp_path, {"test": export})["test"]
+    assert set(result.captures) == {60, 90, 120, 180}
+    assert result.reviewer == result.judge == ["f002"]
+    assert before == {p: file_sha256(p) for p in out.rglob("*") if p.is_file()}
+    manifest = out / "decision_manifest.json"
+    data = json.loads(manifest.read_text())
+    data["frames"][0]["source_frame_index"] += 1
+    manifest.write_text(json.dumps(data))
+    with pytest.raises(InjuryAnalysisError, match="180-frame replay"):
+        replay(out, export)
+    assert len(sent) == 3

@@ -49,6 +49,8 @@ The analyzer is not told a public injury outcome, and it is not given a preferre
 
 From the repository root, run `python -m injury_analysis benchmark --offline` to verify the public first choices, labels and accounting. Run `python -m injury_analysis ablate --offline` to compare observed and simulated judge policies on the same five completed pairs. Use `--json` with `ablate` for per-event results. Both commands accept `--eval-dir PATH` and exit with status 2 on a fixture mismatch. See the [comparison method](evaluation.md#judge-policy-comparison).
 
+Run `python -m injury_analysis frame-benchmark --offline` to [compare review frame caps](evaluation.md#frame-efficiency) using only the public fixtures in `eval/`. Add `--json` for per-play results or `--eval-dir PATH` for a different fixture directory. The optional `--runs-dir runs` reruns local extraction and requires all six original run directories and source videos.
+
 The historical `region-test` free-text grader looks for affirmative loading, the target side and the body region in one clause. It excludes common negations and still needs manual review for unusual phrasing.
 
 ## Requirements

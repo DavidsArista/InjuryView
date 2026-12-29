@@ -60,6 +60,25 @@ The export records each updated call's latency and the inputs to automatic routi
 
 For a skipped judge, the simulation subtracts the recorded judge request latency and charges and leaves every other stage unchanged. The estimate ignores possible changes in retries, caching and other overhead. Across the five pairs, the planner averaged 15.46 seconds, the reviewer 94.97 seconds and the judge 49.85 seconds. The remaining work averaged 6.00 seconds. Request timings include token counting and generation.
 
+## Frame efficiency
+
+Run `python -m injury_analysis frame-benchmark --offline` from the repository root. It scores [saved frame selections](../eval/frame-efficiency.json) from the same capture plans at four review caps. The five completed plays supply 92 distinct views cited by the reviewer or judge for their respective first choices. Richardson stopped before a verdict and appears separately in `--json`.
+
+| Cap per play | Images per pass across five plays | Exact views | Within 100 ms | Estimated total | Savings vs 180 |
+|---:|---:|---:|---:|---:|---:|
+| 60 | 297 | 17/92 | 61/92 | $4.8242 | 14.14% |
+| 90 | 419 | 75/92 | 86/92 | $5.5181 | 1.79% |
+| 120 | 438 | 65/92 | 85/92 | $5.6213 | −0.05% |
+| 180 | 436 | 92/92 | 92/92 | $5.6187 | 0.00% |
+
+**What survived?** Exact matches require the original source frame, angle, crop and output dimensions. The second count allows up to 100 ms in either direction in the same view, including exact matches. Each selected image can match at most one cited view per count. A nearby frame can miss the instant of contact. Even exact coverage cannot tell us whether the model would reach the same conclusion. At 90 frames, Milton retained just 3 of 17 exact views despite the overall 75 of 92.
+
+**Why can a lower cap cost more?** The [sampler](../src/injury_analysis/models/native_sol.py) allocates up to a quarter of the cap to overview images and adjusts crop sampling rates to fit both the frame cap and a 22,000-patch limit. Changing the cap changes the timestamps and mix of images. Williams used 105 images at 120 and 103 at 180. The estimated difference across the five plays was less than a cent.
+
+**How are costs estimated?** For each play, count 32 × 32 patches, rounding each image dimension up. The [existing estimator](../src/injury_analysis/stages/region_replay.py) uses 1.17 tokens per patch plus 12 per image, rounded up across the pass. Apply the change from 180 to each recorded reviewer and judge call at the repository rate of $10 per million input tokens. Hold planner, text and output costs fixed. These projections reflect historical runs with the judge always enabled. The live defaults remain unchanged.
+
+**How can I verify the frames?** With all six original runs and videos available, add `--runs-dir runs` to replay the saved plans through FFmpeg in temporary directories. This checks the 180 selections against the original manifests and all four caps against the public snapshot. Neither mode calls a model. Add `--json` for per-play and reviewer-only costs, all citations, unique source instants, similar image pairs and extraction times. Similar pairs are adjacent images in the same view whose 32 × 32 grayscale thumbnails differ by at most 3 of 255 intensity levels on average. Times cover sampling, decoding, cropping and writing in one pass. The public snapshot reports archived timings.
+
 ## Audit trail
 
 The initial comparison was scored manually. An offline recheck using the [retrospective reference labels](../eval/architecture-c-labels.json) reproduced the side, region and structure comparisons from the local artifacts. Those labels were written after seeing the results. [How to score future cases](scoring.md) explains how to separate labels from model input and handle uninjured controls.

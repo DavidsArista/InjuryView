@@ -44,6 +44,7 @@ jobs:
         run: |
           python -m injury_analysis benchmark --offline
           python -m injury_analysis ablate --offline
+          python -m injury_analysis frame-benchmark --offline
       - name: Check the README demo
         run: |
           python -m injury_analysis make-fixture --output data/fixtures/synthetic.mp4
