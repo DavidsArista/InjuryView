@@ -95,6 +95,6 @@ The export has no independent location ranking, evidence table or frame citation
 
 ## What would make this stronger?
 
-Freeze the workflow, collect new clips before reviewing outcomes, include ordinary plays, and define how to score uncertainty and false alarms in advance. Have independent reviewers label visible mechanisms. Keep injury reports separate from those observations. Publish failures and disagreements alongside successful cases.
+The [Phase 2 protocol](phase-2.md) freezes the workflow and defines how to score previously unused plays, controls, abstentions and failures. The planned pilot will report the first attempt on each play separately from repeat agreement.
 
 The public repository includes a [scripted offline demo](../README.md#try-it-offline) and a compact data export. Source broadcasts and generated frames are excluded. The demo exercises the software but cannot reproduce these predictions.

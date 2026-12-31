@@ -1,0 +1,41 @@
+{
+  "baseline_commit": "4b112ca834c60d6519c0518cce18688d0e17cddd",
+  "git_objects": {
+    "src/injury_analysis": "663f9175791861d29f432472ca2c7ae42970a97e",
+    "pyproject.toml": "91ba6594b559c08c7003d838fb2011f5456a13c1",
+    "uv.lock": "5118d6d4518cfdecf104ebeffbd448ed6b345a61"
+  },
+  "run_settings": {
+    "mode": "native_video",
+    "architecture": "adaptive_finder",
+    "finder_model": "gpt-6.3-astra",
+    "model": "gpt-6.3-astra",
+    "finder_effort": "medium",
+    "effort": "high",
+    "judge_effort": "medium",
+    "judge_policy": "always",
+    "audio": false,
+    "max_duration_s": 120,
+    "max_preview_frames": 240,
+    "max_frames": 180,
+    "full_size_crops": false,
+    "finder_output_limit": 4000,
+    "max_finder_attempts": 2,
+    "max_turns": 2,
+    "max_judge_attempts": 2,
+    "max_rate_limit_retries": 1,
+    "max_cost_usd": 2
+  },
+  "pilot": {
+    "event_date_after": "2026-05-18",
+    "plays": {
+      "knee": 2,
+      "ankle_or_lower_leg": 2,
+      "muscle": 2,
+      "upper_body": 2,
+      "uninjured_control": 2
+    },
+    "attempts_per_play": 3,
+    "primary_attempt": 1
+  }
+}

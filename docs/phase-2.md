@@ -1,0 +1,65 @@
+# Phase 2 · Architecture C evaluation protocol
+
+[Home](../README.md) · [Frozen settings](../eval/phase2.json) · [Scoring rules](scoring.md)
+
+**Question.** On previously unused plays, how often does the judge correct the reviewer's first choice, and how often does it change a correct answer to an incorrect one? Track the cost of the extra call and false alarms on ordinary plays.
+
+Phase 2 fixes the method before collecting predictions. The Phase 3 pilot has no results yet. The [six development cases](evaluation.md) and their reruns stay outside the pilot.
+
+## Frozen configuration
+
+Use the application and dependency files from [`4b112ca`](https://github.com/DavidsArista/InjuryView/commit/4b112ca834c60d6519c0518cce18688d0e17cddd). The [profile](../eval/phase2.json) records their Git object IDs, covering the prompts, frame selection, validation and scoring code. Keep one clean checkout containing this protocol for the whole pilot. Record its full commit, Python version, FFmpeg and ffprobe versions, installed dependencies, and requested and returned model IDs. A provider can change a model behind a stable name.
+
+| Setting | Pilot choice |
+| --- | --- |
+| Model | `gpt-6.3-astra` at Medium for planning, High for review and Medium for judgment |
+| Judge | `always` so each completed play has two predictions on the same frames. The CLI default stays `auto`. |
+| Video | Up to 120 seconds per angle, no audio, up to 240 preview frames and 180 review frames, 22,000 patches and 640-pixel crop limit |
+| Budget | Proposed $2 per attempt, including automatic retries. Thirty attempts would allow up to $60 in estimated usage. |
+
+## Rehearse offline
+
+From a clean checkout, use the [locked environment](../README.md#try-it-offline) and a new temporary directory. The demo uses scripted answers. It checks the settings without sending frames or using credentials.
+
+```bash
+python eval/check_phase2.py
+work=$(mktemp -d)
+python -m injury_analysis make-fixture --output "$work/play.mp4"
+python -m injury_analysis native-video --mock --adaptive-finder \
+  --effort high --judge-effort medium --judge-policy always \
+  --max-duration 120 --max-frames 180 --max-cost-usd 2 \
+  --video "$work/play.mp4" --label sideline --player-number 7 \
+  --jersey-color white --output "$work/demo"
+python eval/check_phase2.py --mock "$work/demo"
+python -m injury_analysis benchmark --offline
+```
+
+The [checker](../eval/check_phase2.py) compares Git objects and recorded settings. It cannot verify installed libraries, footage eligibility or labels. Without `--mock`, it rejects scripted runs. A stopped or partial attempt can have valid settings and must remain in the attempt log.
+
+## Lock the cohort before inference
+
+1. Select ten distinct football plays after May 18, 2026. Use two each for knee, ankle or lower leg, muscle, upper body and independently verified uninjured controls. Assign each play to one group before inference. Keep a dated screening log and use the first eligible plays in each group. Record exclusions, including unavailable rights, uncertain references and visible outcome captions.
+2. Exclude every play used for development or prior testing, including alternate edits, angles and crops. Check source hashes and event identity. Record recognizable players and graphics as potential exposure. Use only footage permitted for [provider processing](limitations.md#footage-privacy-and-costs).
+3. Assign neutral event IDs. Lock each event's source hashes, angle order, visible player description and clip boundaries. Give the runner only these inputs. No names, outcomes, reference labels or prior outputs go into prompts.
+4. Keep a separate private [label file](scoring.md#label-a-play) and record the supporting source for each reference. Require a verified side, region and structure for the eight injury cases. A missing report alone cannot establish an uninjured control. Have a second person check labels independently, resolve conflicts before inference and keep visible mechanism observations separate from reported outcomes.
+5. Record the file hashes of the cohort, labels, approved aliases and attempt order before viewing predictions. Keep private files under `runs/phase2/`. Document disagreements and later corrections separately. Any change to the method starts a new version.
+
+## Phase 3 analysis plan
+
+After separate authorization, schedule one attempt per play in each of three passes. Use the same inputs and unique directories such as `runs/phase2/p01-r1`. Save a ledger with one row per scheduled attempt, including missing outputs, failures and unknown charges. Keep the built-in retries. Do not replace failed attempts, manually resume them into the primary analysis or raise their caps.
+
+**Primary comparison.** Use pass one only. For the eight injury cases, report each stage's first-choice matches over eligible outputs, availability out of eight and the paired counts of corrections, reversals and unchanged correctness. A match requires the first injury's own side, region and structure. An abstention misses a known injury. A missing verdict is unavailable. Report any ranked location on either control as a false alarm for that stage, with the number of controls assessed.
+
+**Secondary measures.** Report location, abstentions, completion, cost and wall time separately. Use all three passes for [pairwise repeat agreement](scoring.md#compare-several-runs) within each play. Report the number of eligible pairs. The unit of analysis is the play, so thirty attempts still represent ten plays. No threshold for deployment or clinical use follows from this pilot.
+
+Once attempts are logged, run the following offline. Reconcile each list with the ledger first. The scorer cannot count a directory that was never created.
+
+```bash
+python eval/check_phase2.py runs/phase2/p??-r[123]
+python -m injury_analysis score --annotations runs/phase2/labels.json \
+  --runs runs/phase2/p??-r1 --output runs/phase2/primary.json
+python -m injury_analysis score --annotations runs/phase2/labels.json \
+  --runs runs/phase2/p??-r[123] --output runs/phase2/all-attempts.json
+```
+
+Preserve the original scores and publish aggregate failures alongside matches. Keep any later manual review separate. The pooled three-pass score is descriptive. Only pass one answers the primary question.

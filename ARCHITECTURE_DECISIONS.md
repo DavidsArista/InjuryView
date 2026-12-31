@@ -4,6 +4,12 @@ A running record of what we chose, why, and what would change it. Newest entry f
 
 ---
 
+## Phase 2 · Freeze Architecture C for evaluation
+
+**Started 2026-12-31.** The [evaluation protocol](docs/phase-2.md) pins the application and dependencies to `4b112ca`, including the corrected first-choice scorer. The [offline check](eval/check_phase2.py) compares the checkout and recorded settings with the [frozen profile](eval/phase2.json). No inference defaults changed.
+
+The pilot uses `always` to compare both stages on the same images, including plays that `auto` would skip. Use the first attempt on each of ten independent plays for primary results. Two more passes measure consistency. Keep the development clips separate and lock the new cohort and references before generating predictions. Paid testing belongs to Phase 3.
+
 ## Phase 1.5 · Evaluation readiness
 
 **Closed 2026-12-31.** The scoring and recovery changes landed in `30cd1d8`. The follow-up work through `d8df3dd` added stricter validation, changed what the judge sees and made the historical comparisons reproducible offline.
@@ -22,7 +28,7 @@ On 2026-12-31, all three live reruns completed at an estimated $3.50 total. The 
 
 **Offline scoring correction.** The original scorer credited 2/3 first choices at each stage. It missed Purdy’s judge result because “ulnar collateral ligament sprain of the elbow” placed the location last. The [scorer](src/injury_analysis/region_scoring.py) now accepts a trailing location for compatible structures. Rescoring the same predictions against unchanged labels gave the reviewer 2/3 and the judge 3/3. Only Purdy’s judge score changed.
 
-**Phase 2** will freeze the revision, prompts, model settings, frame selection and scoring rules before testing on unseen plays. Replaying known cases checks for regressions. It cannot establish held-out accuracy.
+Replaying known cases checks for regressions. It cannot establish held-out accuracy.
 
 ## Architecture C · Recovery and offline evaluation
 

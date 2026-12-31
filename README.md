@@ -31,6 +31,8 @@ The current experiment, **Architecture C**, keeps an overview of every angle and
 
 [Explore Architecture C](docs/architecture.md) · [Compare earlier approaches](docs/research-history/README.md)
 
+**Phase 2 · Evaluation protocol.** We froze the application and scoring rules for a pilot on ten previously unused plays, including two controls. [Read the protocol and check the configuration offline](docs/phase-2.md).
+
 ## What happened in testing
 
 **We have no held-out accuracy result yet.** Five of six selected replays produced judge verdicts. Three plays predate the [model’s May 18, 2026 knowledge cutoff](https://developers.openai.com/api/docs/models/gpt-6.3-astra). The other two guided the design. On those five, the reviewer matched the reported side and structure three times. The judge matched all five, changing the first choice on exactly the two design cases. The sixth judge request hit a rate limit twice.
