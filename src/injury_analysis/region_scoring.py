@@ -121,6 +121,12 @@ _STRUCTURES = {
     "lateral_ankle": ("lateral ankle",),
 }
 _IDS = {term: key for key, terms in _STRUCTURES.items() for term in terms}
+_SITE_STRUCTURES = {
+    "elbow": {"ucl"},
+    "knee": {"acl", "pcl", "mcl", "lcl"},
+    "thigh": {"hamstring", "quadriceps"},
+    "ankle": {"achilles", "ankle_syndesmosis", "lateral_ankle"},
+}
 _AMBIGUOUS = re.compile(
     r"\b(?:no|not|without|unlikely|negative|absent|intact|denies|ruled?|excluded?|"
     r"versus|vs|and|or|either|rather|but|instead|cannot|unclear|alternative)\b"
@@ -132,6 +138,17 @@ def structure_id(name: str | None) -> str | None:
     if not name or re.search(r"[/;,+&?]", name):
         return None
     text = _words(name)
+    # Strip a trailing site only when it agrees with the named structure.
+    # assess() still checks laterality against the original, unmodified label.
+    site = re.search(r" of (?:the )?(?:(?:left|right) )?([a-z]+)$", text)
+    if site and site[1] in _SITE_STRUCTURES:
+        structure = _normalize_structure(text[:site.start()])
+        if structure in _SITE_STRUCTURES[site[1]]:
+            return structure
+    return _normalize_structure(text)
+
+
+def _normalize_structure(text: str) -> str | None:
     # A single structure with uncertain severity is still a single structure.
     text = re.sub(r" sprain or tear$", " sprain", text)
     if _AMBIGUOUS.search(text):

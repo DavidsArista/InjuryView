@@ -311,3 +311,37 @@ def test_structure_ignores_severity_and_alias_order(name):
     assert structure_match(name, ref)
     assert not structure_match("ACL (posterior cruciate ligament) tear", ref)
     assert not structure_match("No partial ACL tear", ref)
+
+
+@pytest.mark.parametrize("name,region,structure,expected_id", [
+    ("Ulnar collateral ligament sprain of the elbow", "elbow_forearm", "ulnar collateral ligament", "ucl"),
+    ("UCL sprain of the right elbow", "elbow_forearm", "UCL", "ucl"),
+    ("Ulnar collateral ligament (UCL) sprain or tear of the elbow", "elbow_forearm", "UCL", "ucl"),
+    ("Partial ACL tear of the knee", "knee", "anterior cruciate ligament", "acl"),
+    ("Hamstring strain of the thigh", "hip_thigh", "hamstring", "hamstring"),
+    ("Syndesmotic sprain of the ankle", "ankle_foot", "high ankle", "ankle_syndesmosis"),
+])
+def test_site_suffix_preserves_first_injury_match(name, region, structure, expected_id):
+    from injury_analysis.region_scoring import FirstPick, Reference, assess_first_pick
+
+    ref = Reference(side="right", region=region, structure=structure)
+    pick = FirstPick(side="right", region=region, injury_type=name)
+    result = assess_first_pick(pick, ref)
+    assert result is not None and result.structure_id == expected_id
+    assert result.structure_correct and result.first_choice_correct
+
+
+@pytest.mark.parametrize("name", [
+    "No UCL sprain of the elbow",
+    "UCL or MCL sprain of the elbow",
+    "UCL sprain of the left elbow",
+    "UCL sprain of the knee",
+    "UCL sprain of the thumb",
+    "UCL sprain of the elbow ruled out",
+])
+def test_site_suffix_does_not_override_conflicting_evidence(name):
+    from injury_analysis.region_scoring import FirstPick, Reference, assess_first_pick
+
+    ref = Reference(side="right", region="elbow_forearm", structure="UCL")
+    pick = FirstPick(side="right", region="elbow_forearm", injury_type=name)
+    assert assess_first_pick(pick, ref).first_choice_correct is False

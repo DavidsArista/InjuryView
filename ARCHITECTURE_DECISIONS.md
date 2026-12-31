@@ -4,13 +4,25 @@ A running record of what we chose, why, and what would change it. Newest entry f
 
 ---
 
-## Phase 1.5 · Scoring and recovery safeguards
+## Phase 1.5 · Evaluation readiness
+
+**Closed 2026-12-31.** The scoring and recovery changes landed in `30cd1d8`. The follow-up work through `d8df3dd` added stricter validation, changed what the judge sees and made the historical comparisons reproducible offline.
 
 The location and specific injury rankings answer different questions. The [offline scorecard](docs/scoring.md) grades each first pick against its own reference and shows the denominators, judge changes, repeat agreement and estimated costs. Scoring still happens after generation. The published cases remain retrospective.
 
 [Player identification](docs/cli.md#identify-the-player) uses shared constraints across modes. A [judge resume](docs/architecture.md#recover-a-partial-judge) can explicitly raise the total cap while preserving previous spending. A process lock protects concurrent runs. An interrupted request with an unknown charge blocks another attempt.
 
-From [PR #1](https://github.com/DavidsArista/InjuryView/pull/1), we adopted bounded checks for cautious diagnostic wording. We left concurrency and judge prompt changes for separate evaluation so frame selection and the judge’s evidence stay fixed.
+From [PR #1](https://github.com/DavidsArista/InjuryView/pull/1), we adopted bounded checks for cautious diagnostic wording. A separate change (`16a3b4b`) now gives the [judge](docs/architecture.md#what-each-model-call-sees) the same frames as the reviewer plus categorical observations and frame IDs in a fixed order. Reviewer prose, limitations and rankings stay out of the judge input. The six historical runs used the earlier prompt.
+
+**Keep the Architecture C defaults.** In the [offline comparison](docs/evaluation.md#judge-policy-comparison), automatic judging would have skipped two of five calls and saved about 15% on those completed plays. Cutting the [frame cap](docs/evaluation.md#frame-efficiency) from 180 to 90 saved an estimated 1.79% and retained only 3 of 17 exact cited views for Milton. Keep `auto` and 180 frames. Use `always` for paired regression checks so we can score both stages on every completed play.
+
+**Regression check.** We selected [Williams, Milton and Purdy](docs/evaluation.md#first-ranked-explanations) because the historical judge corrected two first choices and preserved one. Replaying the saved plans and responses reproduced the frame selections, routing decisions and first-choice scores for all three.
+
+On 2026-12-31, all three live reruns completed at an estimated $3.50 total. The judge specified a high ankle sprain for Milton, where the reviewer had picked a general ankle sprain. The planner selected different frames on each rerun, so these results cannot isolate the judge prompt's effect.
+
+**Offline scoring correction.** The original scorer credited 2/3 first choices at each stage. It missed Purdy’s judge result because “ulnar collateral ligament sprain of the elbow” placed the location last. The [scorer](src/injury_analysis/region_scoring.py) now accepts a trailing location for compatible structures. Rescoring the same predictions against unchanged labels gave the reviewer 2/3 and the judge 3/3. Only Purdy’s judge score changed.
+
+**Phase 2** will freeze the revision, prompts, model settings, frame selection and scoring rules before testing on unseen plays. Replaying known cases checks for regressions. It cannot establish held-out accuracy.
 
 ## Architecture C · Recovery and offline evaluation
 
