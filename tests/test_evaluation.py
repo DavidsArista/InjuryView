@@ -345,3 +345,33 @@ def test_site_suffix_does_not_override_conflicting_evidence(name):
     ref = Reference(side="right", region="elbow_forearm", structure="UCL")
     pick = FirstPick(side="right", region="elbow_forearm", injury_type=name)
     assert assess_first_pick(pick, ref).first_choice_correct is False
+
+
+@pytest.mark.parametrize("name", [
+    "Hamstring musculotendinous strain",
+    "Hamstring muscle–tendon strain",
+    "Right hamstring muscle-tendon strain",
+])
+def test_hamstring_first_choice_matches_muscle_tendon_wording(name):
+    from injury_analysis.region_scoring import FirstPick, Reference, assess_first_pick
+
+    ref = Reference(side="right", region="hip_thigh", structure="hamstring")
+    pick = FirstPick(side="right", region="hip_thigh", injury_type=name)
+    result = assess_first_pick(pick, ref)
+    assert result is not None and result.structure_id == "hamstring"
+    assert result.structure_correct and result.first_choice_correct
+
+
+@pytest.mark.parametrize("name", [
+    "No hamstring musculotendinous strain",
+    "Hamstring muscle–tendon strain or quadriceps strain",
+    "Left hamstring muscle–tendon strain",
+    "Quadriceps musculotendinous strain",
+    "Muscle–tendon strain",
+])
+def test_hamstring_match_requires_one_consistent_structure(name):
+    from injury_analysis.region_scoring import FirstPick, Reference, assess_first_pick
+
+    ref = Reference(side="right", region="hip_thigh", structure="hamstring")
+    pick = FirstPick(side="right", region="hip_thigh", injury_type=name)
+    assert assess_first_pick(pick, ref).first_choice_correct is False

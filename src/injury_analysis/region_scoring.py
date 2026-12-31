@@ -114,7 +114,10 @@ _STRUCTURES = {
     "ucl": ("ucl", "ulnar collateral ligament"),
     "lcl": ("lcl", "lateral collateral ligament"),
     "achilles": ("achilles", "achilles tendon"),
-    "hamstring": ("hamstring", "hamstrings", "hamstring muscle"),
+    "hamstring": (
+        "hamstring", "hamstrings", "hamstring muscle",
+        "hamstring musculotendinous", "hamstring muscle tendon",
+    ),
     "quadriceps": ("quadriceps", "quadriceps muscle", "quad"),
     "ankle_syndesmosis": ("high ankle", "syndesmosis", "syndesmotic", "ankle syndesmotic",
                           "syndesmotic ankle", "ankle syndesmosis", "distal tibiofibular syndesmosis"),

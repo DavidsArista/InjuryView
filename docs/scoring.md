@@ -59,6 +59,8 @@ The terminal prints each stage and the JSON `runs` array keeps each event and an
 - The scorer checks current Architecture C reports against the decision manifest, including citations and ranking constraints. It verifies saved hashes where available. Older runs can lack hashes, so these checks cannot prove their original contents.
 - Check `provenance` for source hashes, model choices, reported tokens, costs and available Git metadata. Use the totals when multiple annotators score one play.
 
+**Hamstring scoring revision.** The scorer now maps “hamstring musculotendinous strain” and “hamstring muscle–tendon strain” to `hamstring`. A generic “muscle–tendon strain” still lacks a named structure. This change postdates the [frozen Phase 2 profile](../eval/phase2.json). Keep rescored results separate from the original scores.
+
 ## Compare several runs
 
 Pass multiple directories after `--runs`. If a directory is invalid, the command reports the error and exits with status 2. It still prints and saves valid results, with the errors in JSON. The same resolved directory counts once.
