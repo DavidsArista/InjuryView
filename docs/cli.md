@@ -338,7 +338,9 @@ entrapment and forced movement count as unusual loading. The historical
 - `--judge-policy auto` (default) requests a judge for an empty ranking, at least
   50% unresolved, a gap of five percentage points or less between the top two,
   or a leading region without visible unusual loading and a shared citation
-  between its row and ranking. These thresholds are provisional.
+  between its row and ranking. A tentative leading injury, a different leading
+  injury location, missing shared load or onset citations, or reversed phase
+  evidence within an angle also triggers judgment. These rules are provisional.
 - `--judge-policy always` checks every review for paired comparisons.
 - `--judge-policy never` uses the Evidence Reviewer's ranking. Omit `--judge-effort`.
 
@@ -357,8 +359,10 @@ saved responses. Percentages are uncalibrated.
 
 Adaptive runs default to `--experiment-type exploratory`. For a new follow-up,
 pass `--parent-run-id p02` to record a neutral ID locally. Repeat that option if
-resuming the follow-up. The [frozen pilot](phase-2.md) requires
-`--experiment-type phase2-v2` and excludes parent runs and resumptions.
+resuming the follow-up. The [v3 pilot](phase-2-v3.md) requires a locked schedule,
+a matching checkout and environment, and `--experiment-type phase2-v3`.
+It excludes parent runs and resumptions. Use [the original v2 checkout](phase-2.md)
+for `--experiment-type phase2-v2`.
 `run_config.json` records sampling parameters and each stage's requested model,
 effort, output limit and system prompt hash under `runtime`. Each live attempt
 records the request settings in `usage.jsonl`, including retries.

@@ -1,0 +1,103 @@
+{
+  "version": "phase2-v3",
+  "git_objects": {
+    "src/injury_analysis": "46e29b102139ae0dc38b1d0cfc993bced3c97704",
+    "pyproject.toml": "fbaa63f4f870f4513763dbfc0f13ffb195210890",
+    "uv.lock": "2806b1d5129f4dfb4b3b21da16cdd92728a5de23",
+    "eval/check_phase2.py": "89555490ee8767afb8ca7359a3314d711f50782b",
+    "eval/check_phase2_v3.py": "96101d74e0126b2b64c35f3f6f7ee850bef412cb",
+    "eval/architecture-c-labels.json": "0b93ec68e34a100399b8278a2164f0d9fc2f33b9",
+    "eval/rehearse_v3.py": "3e7f5a524f16bc74cd44ceafc5b11dbce2994f77"
+  },
+  "run_settings": {
+    "mode": "native_video",
+    "architecture": "adaptive_finder",
+    "finder_model": "gpt-6.3-astra",
+    "model": "gpt-6.3-astra",
+    "finder_effort": "medium",
+    "effort": "high",
+    "judge_effort": "medium",
+    "judge_policy": "always",
+    "audio": false,
+    "max_duration_s": 120.0,
+    "max_preview_frames": 240,
+    "max_frames": 180,
+    "full_size_crops": false,
+    "finder_output_limit": 4000,
+    "max_finder_attempts": 2,
+    "max_turns": 2,
+    "max_judge_attempts": 2,
+    "max_rate_limit_retries": 1,
+    "max_cost_usd": 2.0,
+    "experiment_type": "phase2-v3",
+    "parent_run_id": null,
+    "runtime": {
+      "stages": {
+        "find_moments": {
+          "model": "gpt-6.3-astra",
+          "effort": "medium",
+          "max_output_tokens": 4000,
+          "system_prompt_sha256": "087bf61419c852845eabd2a527ef61c5583f12ca34a0eccb0107e556b8de408d"
+        },
+        "region_review": {
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "max_output_tokens": 16000,
+          "system_prompt_sha256": "6d330d2efc4ced65905c38b3fdf2352e5474b97777f3420ebf5b09728d60b6f9"
+        },
+        "native_judge": {
+          "model": "gpt-6.3-astra",
+          "effort": "medium",
+          "max_output_tokens": 16000,
+          "system_prompt_sha256": "47f09a6bcfdbe2d0591a5108400983b79cc8b812af01e8e2f7b50f3f6fac502d"
+        }
+      },
+      "sampling": {
+        "frame_selection_version": "pts-half-open-v2",
+        "custom_ffmpeg_runner": false,
+        "preview_fps": 4.0,
+        "preview_limit": 240,
+        "preview_side": 640,
+        "overview_fps": 2.0,
+        "burst_fps": 30.0,
+        "burst_radius_s": 0.5,
+        "margin_s": 0.25,
+        "margin_percent": 4,
+        "patch_limit": 22000,
+        "crop_side": 640,
+        "rates": {
+          "lead_up": [
+            10.0,
+            30
+          ],
+          "contact": [
+            10.0,
+            30
+          ],
+          "reaction": [
+            6.0,
+            18
+          ],
+          "exit": [
+            2.0,
+            8
+          ]
+        },
+        "least": 0.4,
+        "least_frames": 3
+      }
+    }
+  },
+  "pilot": {
+    "event_date_after": "2026-05-18",
+    "plays": {
+      "knee": 2,
+      "ankle_or_lower_leg": 2,
+      "muscle": 2,
+      "upper_body": 2,
+      "uninjured_control": 2
+    },
+    "attempts_per_play": 3,
+    "primary_attempt": 1
+  }
+}

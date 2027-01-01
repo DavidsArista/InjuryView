@@ -37,7 +37,7 @@ The **Timestamped Report** links each hypothesis to the frames that support or c
 
 [Explore the pipeline](docs/architecture.md) · [Compare earlier approaches](docs/research-history/README.md)
 
-**[Evaluation Protocol v2](docs/phase-2.md)** freezes the application, scoring rules and runtime settings for a planned [Held-Out Evaluation](docs/phase-2.md#held-out-evaluation) on ten previously unused plays, including two controls.
+**[Evaluation Protocol v3](docs/phase-2-v3.md)** freezes the application, scoring rules and runtime settings for a planned [Held-Out Evaluation](docs/phase-2-v3.md#held-out-evaluation) on ten previously unused plays, including two controls.
 
 ## What happened in testing
 
@@ -57,7 +57,7 @@ The same five completed historical replays are used in every row. Only `always` 
 | Auto | Simulated | 3/5 | 5/5 | $4.77 | 144.4 s |
 | Never | Simulated | 0/5 | 3/5 | $3.54 | 116.4 s |
 
-On these plays, `auto` would have saved about **15%** by skipping two judge calls. These results predate the change that removed reviewer prose from the judge input. They cannot establish accuracy or savings for the current prompt on unseen plays. [How the comparison works](docs/evaluation.md#judge-policy-comparison)
+On these plays, `auto` would have saved about **15%** by skipping two judge calls. These results predate both the removal of reviewer prose from the judge input and the new routing checks for specific injuries and phase evidence. They cannot establish accuracy or savings for the current prompt on unseen plays. [How the comparison works](docs/evaluation.md#judge-policy-comparison)
 
 ## Try it offline
 
@@ -78,6 +78,8 @@ python -m injury_analysis make-fixture --output data/fixtures/synthetic.mp4
 python -m injury_analysis native-video --adaptive-finder --judge-policy always --mock \
   --video data/fixtures/synthetic.mp4 --output runs/demo
 ```
+
+**Rehearse the evaluation.** The [v3 instructions](docs/phase-2-v3.md#frozen-checkout-and-free-rehearsal) run all 30 scheduled attempts with scripted answers, check for missing or duplicate outputs and exclude mocks from performance scores. The [v2 freeze](docs/phase-2.md) remains available separately.
 
 **Check the published numbers.** From the repository root, `python -m injury_analysis benchmark --offline` scores the [saved first choices](eval/architecture-c.json) against [retrospective labels](eval/architecture-c-labels.json). CI checks both versions against [expected metrics](eval/expected_metrics.json). Expect **5/6 completed, reviewer 3/5, judge 5/5** for the updated version. This checks scoring and accounting without footage, credentials or new inference. It cannot measure performance on unseen plays.
 

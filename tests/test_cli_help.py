@@ -8,7 +8,7 @@ from injury_analysis.cli import build_parser
     (["native-video"], [
         "Interactive Video Analysis", "Preprocessed Video Analysis", "Adaptive Video Analysis Pipeline",
         "Adaptive Frame Planner", "Evidence Reviewer", "Conditional Judge", "Timestamped Report",
-        "Evaluation Protocol v2", "Held-Out Evaluation", "--adaptive-finder", "--sol-finder",
+        "Evaluation Protocol v2", "Evaluation Protocol v3", "Held-Out Evaluation", "--adaptive-finder", "--sol-finder",
     ]),
     (["analyze"], ["Extended Evidence Review", "--pro", "--light"]),
 ])

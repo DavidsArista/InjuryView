@@ -7,6 +7,7 @@ import time
 
 from filelock import FileLock, Timeout
 
+from injury_analysis import pilot
 from injury_analysis.config import RunConfig
 from injury_analysis.constants import ASTRA_MODEL, DEFAULT_MUSE_MODEL
 from injury_analysis.errors import RunStopped
@@ -139,7 +140,12 @@ def run_native_video(config: RunConfig, effort: str, *, combined: bool = False,
         raise RunStopped("Experiment metadata requires --adaptive-finder.")
     if parent_run_id is not None and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}", parent_run_id):
         raise RunStopped("Use a neutral run ID without paths or spaces for --parent-run-id.")
-    if experiment_type == "phase2-v2" and (parent_run_id is not None or resume_judge):
+    if experiment_type == "phase2-v2":
+        raise RunStopped("Evaluation Protocol v2 requires the frozen b6f3bc7 checkout. See docs/phase-2.md.")
+    if experiment_type not in (None, "exploratory", pilot.VERSION):
+        raise RunStopped("Unknown experiment type.")
+    frozen = experiment_type == pilot.VERSION
+    if frozen and (parent_run_id is not None or resume_judge):
         raise RunStopped("The Phase 2 pilot excludes follow-ups and judge resumptions.")
     if not resume_judge and directory.exists() and (not directory.is_dir() or any(directory.iterdir())):
         raise RunStopped("Use a new or empty output directory for a native video run.")
@@ -166,14 +172,13 @@ def run_native_video(config: RunConfig, effort: str, *, combined: bool = False,
         session = PlusSession(config, effort, preparation_effort=preparation_effort, judge_effort=judge_effort,
                               structured_judge=structured_judge)
     elif sol_finder:
-        session = AdaptiveSession(config, effort, judge_effort=judge_effort, judge_policy=judge_policy or "auto")
+        session = AdaptiveSession(config, effort, judge_effort=judge_effort, judge_policy=judge_policy or "auto",
+                                  defer_client=frozen)
     elif muse_investigator:
         session = MuseSession(config, effort, judge_effort=judge_effort)
     else:
         session = NativeSession(config, effort, combined=combined, judge_effort=judge_effort)
-    if not resume_judge:
-        directory.mkdir(parents=True, exist_ok=True)
-    settings = dict(mode="native_video", model=ASTRA_MODEL, mock=config.mock, effort=effort,
+    settings: dict = dict(mode="native_video", model=ASTRA_MODEL, mock=config.mock, effort=effort,
                     architecture="combined" if combined else "independent_judge",
                     max_judge_attempts=0 if combined else 2, judge_effort=None if combined else session.judge_effort,
                     max_frames=config.max_frames, max_turns=MAX_TURNS, max_cost_usd=config.max_cost_usd,
@@ -201,6 +206,13 @@ def run_native_video(config: RunConfig, effort: str, *, combined: bool = False,
     if subscription:
         settings.update(provider="codex_chatgpt", subscription=True, sampling="overview_detail_crop",
                         max_cost_usd=None, max_turns=2, max_preparation_turns=2)
+    if isinstance(session, AdaptiveSession) and frozen:
+        settings.update(git_version(), max_rate_limit_retries=1)
+        settings.update(pilot.preflight(config, settings))
+        session.locked_sources = settings["video_sha256"]
+        session.connect()
+    if not resume_judge:
+        directory.mkdir(parents=True, exist_ok=True)
     if isinstance(session, AdaptiveSession):
         return _run_adaptive(session, settings, resume_judge, raise_total_usd)
     path = directory / "run_config.json"
@@ -260,7 +272,10 @@ def _run_adaptive(session: AdaptiveSession, settings: dict, resume: bool, raise_
         else:
             if any(item != lock for item in directory.iterdir()):
                 raise RunStopped("Use a new or empty output directory.")
-            settings.update(git_version(), max_rate_limit_retries=1)
+            if settings["experiment_type"] == pilot.VERSION:
+                pilot.claim(directory, settings["pilot_sha256"])
+            else:
+                settings.update(git_version(), max_rate_limit_retries=1)
             path.write_text(json.dumps(settings, indent=2) + "\n")
         started = time.monotonic()
         recorded = False

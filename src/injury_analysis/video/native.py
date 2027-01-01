@@ -52,6 +52,15 @@ class UnavailableRead(Exception):
     """A diagnostic that can safely be sent back to the model."""
 
 
+def sample_indices(start: float, end: float, fps: float) -> range:
+    """Shared half-open schedule for budgeting and extraction, before PTS deduplication."""
+    # Division by duration followed by multiplication can put an integer cap
+    # just above its boundary (e.g. 240.00000000000003 at 89.25 seconds).
+    if end <= start:
+        return range(0)
+    return range(max(1, math.ceil((end - start) * fps - 1e-9)))
+
+
 def _sample(probed: list[ProbedFrame], start: float, end: float, fps: float, remaining: int):
     """Nearest actual PTS for each requested instant, without duplicates or end spill."""
     candidates = [f for f in probed if start <= f.time_s < end]
@@ -59,7 +68,7 @@ def _sample(probed: list[ProbedFrame], start: float, end: float, fps: float, rem
     if not times:
         raise UnavailableRead("No source frames in that interval.")
     selected: list[SelectedFrame] = []
-    for i in range(math.ceil((end - start) * fps)):
+    for i in sample_indices(start, end, fps):
         target = start + i / fps
         if target >= end:
             break

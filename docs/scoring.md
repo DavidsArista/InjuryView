@@ -65,6 +65,8 @@ The terminal prints each stage and the JSON `runs` array keeps each event and an
 
 **[Evaluation Protocol v2](../eval/phase2-v2.json)** includes that revision and checks recognized leading and trailing body sites against the same structure vocabulary. “Elbow ACL sprain” and “ACL sprain of the elbow” both miss a knee ACL reference, even if the structured location says knee. Historical reports can still be scored. Save revised scores separately. Repeat agreement now groups runs by recorded runtime settings, experiment type and parent ID as well as the inputs and revision.
 
+For [Evaluation Protocol v3](phase-2-v3.md#reconcile-every-scheduled-attempt), use the scheduled report to include missing attempts and separate pass one from repeats.
+
 ## Compare several runs
 
 Pass multiple directories after `--runs`. If a directory is invalid, the command reports the error and exits with status 2. It still prints and saves valid results, with the errors in JSON. The same resolved directory counts once.
@@ -72,7 +74,7 @@ Pass multiple directories after `--runs`. If a directory is invalid, the command
 The terminal summary and JSON `region_totals` cover the adaptive pipeline. Mocks remain visible in the individual rows and are excluded from totals. Matching annotations count once. Conflicting event IDs or references for a run exclude that run from performance totals and keep its cost. Resolve conflicts before drawing conclusions.
 
 - Each metric gives the count, eligible denominator and rate. A dash or null rate means there were no eligible observations. Judge impact counts corrected, worsened and unchanged **correctness** on paired, fully labelled injury picks. Two different wrong answers count as unchanged.
-- Repeat agreement compares every pair of available outputs for the same event, clips, subject, recorded revision and model settings. Both the first location and the injury’s side, region and normalized name must agree. Two abstentions agree. Missing historical revision fields can hide changes between runs.
+- Repeat agreement compares every pair of available outputs for the same event, clips, subject, recorded revision and model settings. Both the first location and the injury’s side and region must agree. V3 reports `semantic_repeatability` using structure IDs and approved aliases, and `lexical_repeatability` using normalized wording. The legacy `repeatability` key retains lexical agreement. Two different unrecognized ambiguous names do not agree simply because both lack a structure ID. Two abstentions agree. Missing historical revision fields can hide changes between runs.
 - Completion and known spend include matched attempts that stopped at planning or review after recording source hashes, plus partial judge runs. Missing usage stays unknown. The mean per run excludes runs with unknown charges. Stage means include logged stages with known costs, combining retries for that stage in each run. A recorded budget refusal can cost zero. These are estimates.
 
 The [six-case reference file](../eval/architecture-c-labels.json) is retrospective. The public export omits the footage, underlying reviewer artifacts and raw responses.

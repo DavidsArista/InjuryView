@@ -219,14 +219,19 @@ def _judge_request(library: VideoLibrary, evidence: NativeEvidence, subjects: li
 class NativeSession:
     judge_system = JUDGE
 
-    def __init__(self, config: RunConfig, effort: str, *, combined: bool = False, judge_effort: str | None = None):
+    def __init__(self, config: RunConfig, effort: str, *, combined: bool = False, judge_effort: str | None = None,
+                 defer_client: bool = False):
         self.combined = combined
         self.config = config
         self.effort = effort
         self.judge_effort = judge_effort or effort
         self.spent = 0.0
-        self.client = None
-        if not config.mock:
+        self.client: OpenAI | None = None
+        if not defer_client:
+            self.connect()
+
+    def connect(self) -> None:
+        if not self.config.mock and self.client is None:
             key = os.getenv("OPENAI_API_KEY")
             if not key:
                 raise RunStopped("Native video requires OPENAI_API_KEY.")

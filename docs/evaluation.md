@@ -54,7 +54,7 @@ The judge accounted for $2.08 of $5.62 in completed runs (37%). The first review
 
 Run `python -m injury_analysis ablate --offline` from the repository root. Add `--json` to inspect the per-event decisions. The five completed updated runs supply both first choices. Richardson has no judge verdict and stays outside all three paired comparisons. Its actual cost and incomplete status are shown separately. The completion count within this selected set cannot estimate a policy's success rate on new requests.
 
-The export records each updated call's latency and the inputs to automatic routing from the saved review. These include unresolved share, the gap between the two leading locations, visibility, loading and whether the leading choice shares a citation with its table row. The offline comparison applies the [same routing rules as live analysis](../src/injury_analysis/models/native_sol.py) without looking at the reference label.
+The export records each updated call's latency and the inputs to automatic routing from the saved review. These include unresolved share, the gap between the two leading locations, visibility, loading and whether the leading choice shares a citation with its table row. The offline comparison replays the historical location triggers without using reference labels. The export lacks the specific injury and phase evidence required by the [current routing policy](cli.md#adaptive-video-analysis-pipeline). Its savings estimate applies only to the historical policy.
 
 - **Always** uses recorded judge results and wall times.
 - **Auto** would keep the Williams, Milton and Parsons judge calls and skip Purdy and Rodgers.
@@ -97,6 +97,6 @@ The export has no independent location ranking, evidence table or frame citation
 
 ## What would make this stronger?
 
-The [Evaluation Protocol v2](phase-2.md) freezes the workflow and defines how to score previously unused plays, controls, abstentions and failures. The planned [Held-Out Evaluation](phase-2.md#held-out-evaluation) will report the first attempt on each play separately from repeat agreement.
+The [Evaluation Protocol v3](phase-2-v3.md) freezes the workflow and defines how to score previously unused plays, controls, abstentions and failures. The planned [Held-Out Evaluation](phase-2-v3.md#held-out-evaluation) will report the first attempt on each play separately from repeat agreement.
 
 The public repository includes a [scripted offline demo](../README.md#try-it-offline) and a compact data export. Source broadcasts and generated frames are excluded. The demo exercises the software but cannot reproduce these predictions.

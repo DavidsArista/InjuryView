@@ -4,6 +4,12 @@ A running record of what we chose, why, and what would change it. Newest entry f
 
 ---
 
+## Evaluation Protocol v3 · Check inputs before inference
+
+An 89.25-second clip exposed a rounding difference between planned and sampled frame counts. A two-track MP4 also showed that FFmpeg could decode a different track from the one probed. Both steps now use the first video stream and a shared schedule. The exploratory judge checks the leading specific injury and phase evidence as well as the leading location. Historical simulations retain their original location triggers.
+
+[Protocol v3](docs/phase-2-v3.md) locks the environment, inputs and attempt order before inference. It keeps missing attempts visible and reports structure agreement separately from wording agreement. The original [v2 protocol](docs/phase-2.md) stays pinned to its own checkout.
+
 <a id="phase-2-v2--verify-the-execution-settings"></a>
 
 ## Evaluation Protocol v2 · Verify the execution settings

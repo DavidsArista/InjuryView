@@ -10,7 +10,7 @@ from injury_analysis.video.ffmpeg import run_command
 from injury_analysis.video.metadata import ProbedFrame, VideoMetadata
 
 Sampling = Literal["broad", "focused", "both", "review"]
-FRAME_SELECTION_VERSION = "pts-balanced-v1"
+FRAME_SELECTION_VERSION = "pts-half-open-v2"
 
 
 class FrameRecord(BaseModel):
@@ -306,6 +306,12 @@ def _extract_selected_jpegs(
             "-copyts",
             "-i",
             str(video_path),
+            # Match the stream used for probing PTS, rotation and dimensions.
+            "-map",
+            "0:v:0",
+            "-an",
+            "-sn",
+            "-dn",
             "-filter:v",
             f"select='{select_expr}'",
             "-fps_mode",

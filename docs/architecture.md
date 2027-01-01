@@ -26,7 +26,7 @@ These are separate calls to the same model family. The planner influences what t
 
 The planner can request a close-up during the lead-up, contact, reaction or exit. Several explanations can share one window. The local reader maps those requests to source frames. A default run allows 180 review images and 22,000 image patches, with crops reduced to a maximum long side of 640 pixels. Larger windows and additional angles compete for that budget.
 
-The local reader probes and fingerprints each source once. It decodes the preview timestamps in one pass per angle. Once the planner has chosen windows, it decodes their combined timestamps in a second pass per angle. Overlapping crops use separate copies of a shared source image, in the original request order.
+The local reader probes and decodes the first video stream of each file. Planning and extraction share one half-open sampling schedule. The pilot also verifies source hashes before starting. It decodes the preview timestamps in one pass per angle. Once the planner has chosen windows, it decodes their combined timestamps in a second pass per angle. Overlapping crops use separate copies of a shared source image, in the original request order.
 
 Each angle has its own playback clock. Frame IDs identify samples within a run. They can include multiple crops of the same instant, and their numeric order can differ from time order. Use the angle and timestamp in the manifest to reconstruct a sequence.
 
@@ -57,7 +57,7 @@ The cost limit applies to the whole run, including any judge resumes. Before sta
 
 The runner saves the validated reviewer output before requesting judgment. On an HTTP 429 it waits and retries the rejected request once, unless the error indicates exhausted quota or a long wait. A timeout can leave the bill unknown, so it gets no automatic retry. A structural validation correction has a separate allowance. Every generation is checked against the remaining estimated budget.
 
-If the requested judge fails, the CLI exits with status 2 and writes a **partial** report. The first review remains available. A skipped judge under `auto` or `never` is a completed review. Check `run_config.json` before treating either as a judged result.
+If the provider returns an unreadable judge response, the runner keeps the review and blocks resumption when usage is unknown. If the requested judge fails, the CLI exits with status 2 and writes a **partial** report. The first review remains available. A skipped judge under `auto` or `never` is a completed review. Check `run_config.json` before treating either as a judged result.
 
 For a partial checkpoint, repeat the original command with `--resume-judge` and the saved `--max-cost-usd`. Keep the same output directory, player, source clips and model settings. This can make a **paid judge request**. The runner verifies the source and evidence hashes, saved usage and judge request before generation. It reuses the frames and first review.
 

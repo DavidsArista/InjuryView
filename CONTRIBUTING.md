@@ -15,8 +15,8 @@ Use the activated virtual environment from the quickstart. From the repository r
 ```bash
 python -m pip install uv==0.11.21
 uv sync --locked --extra dev --inexact
-ruff check src tests
-mypy
+ruff check src tests eval/*.py
+mypy src eval/*.py
 python -m pytest -q
 ```
 

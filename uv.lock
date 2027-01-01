@@ -221,6 +221,7 @@ dependencies = [
 [package.optional-dependencies]
 dev = [
     { name = "mypy" },
+    { name = "packaging" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -231,6 +232,7 @@ requires-dist = [
     { name = "filelock", specifier = ">=3.20" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.19" },
     { name = "openai", specifier = ">=3.19.1" },
+    { name = "packaging", marker = "extra == 'dev'", specifier = ">=24" },
     { name = "pillow", specifier = ">=10.0" },
     { name = "pydantic", specifier = ">=2.6" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },

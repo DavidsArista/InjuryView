@@ -87,6 +87,8 @@ def _install(monkeypatch, *, plan=None, table=None, verdict=None):
         name = body["text"]["format"]["name"]
         turn = sum(b["text"]["format"]["name"] == name for b in sent) - 1
         answer = answers[name][min(turn, len(answers[name]) - 1)]
+        if isinstance(answer, httpx2.Response):
+            return answer
         if isinstance(answer, int):
             return httpx2.Response(answer, json={"error": {"message": "Test rejection"}},
                                    headers={"retry-after": "2"})
@@ -392,6 +394,7 @@ def test_mock_needs_no_key_and_architectures_do_not_mix(tmp_path, video, monkeyp
 
 def _clear_review():
     review = _table()
+    review["injuries"]["preference"] = "favored"
     lead = next(r for r in review["rows"] if (r["region"], r["side"]) == ("ankle_foot", "left"))
     lead.update(load_type="entrapment", loaded="yes", contact="Shoe held down.", frame_ids=["f002"])
     return review

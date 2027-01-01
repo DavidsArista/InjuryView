@@ -193,9 +193,9 @@ def build_parser() -> argparse.ArgumentParser:
                               help="Run the Adaptive Video Analysis Pipeline with targeted close-ups and optional judgment")
     native.add_argument("--judge-policy", choices=("auto", "always", "never"),
                         help="With --adaptive-finder, judge uncertain reviews (auto, default), all or none")
-    native.add_argument("--experiment-type", choices=("exploratory", "phase2-v2"),
-                        help="Label an adaptive run for the Held-Out Evaluation under Evaluation Protocol v2 "
-                             "(phase2-v2) or for exploratory use (default)")
+    native.add_argument("--experiment-type", choices=("exploratory", "phase2-v2", "phase2-v3"),
+                        help="Exploratory (default) or a locked Held-Out Evaluation attempt under Evaluation Protocol v3 "
+                             "(phase2-v3). Evaluation Protocol v2 requires its original checkout.")
     native.add_argument("--parent-run-id", help="Neutral ID of a prior run for an exploratory follow-up")
     architecture.add_argument("--combined", action="store_true", help="Use the original single-context review")
     architecture.add_argument("--muse-investigator", action="store_true",
@@ -243,7 +243,7 @@ def build_parser() -> argparse.ArgumentParser:
     frames.add_argument("--runs-dir", type=Path, help="Re-extract the historical clips from their saved run directories")
     frames.add_argument("--json", action="store_true", help="Include per-play metrics and reviewer-only estimates")
 
-    ablate = subparsers.add_parser("ablate", help="Compare judge policies on saved adaptive pipeline results")
+    ablate = subparsers.add_parser("ablate", help="Replay historical location-based judge policies on saved results")
     ablate.add_argument("--offline", action="store_true", required=True, help="Use saved predictions only")
     ablate.add_argument("--eval-dir", type=Path, default=Path("eval"), help="Directory of benchmark fixtures")
     ablate.add_argument("--json", action="store_true", help="Print per-event decisions and policy totals as JSON")

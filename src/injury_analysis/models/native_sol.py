@@ -31,7 +31,7 @@ from injury_analysis.stages.isolation import assert_safe_prompt
 from injury_analysis.stages.materials import subject_block
 from injury_analysis.video import ffmpeg, frames
 from injury_analysis.video.frames import FrameManifest
-from injury_analysis.video.native import VideoLibrary
+from injury_analysis.video.native import VideoLibrary, sample_indices
 
 FINDER_EFFORT = "medium"
 FINDER_OUTPUT_LIMIT = 4_000
@@ -179,7 +179,7 @@ def _fit(width: int, height: int, side: int) -> dict[str, int] | None:
 
 
 def _count(read: dict) -> int:
-    return max(1, math.ceil((read["end"] - read["start"]) * read["fps"] - 1e-9))
+    return len(sample_indices(read["start"], read["end"], read["fps"]))
 
 
 def _take(library: VideoLibrary, reads: list[dict]) -> None:
@@ -350,8 +350,45 @@ def routing_reasons(signals: RoutingSignals | None) -> list[str]:
     return reasons
 
 
-def judge_reasons(review: ContactReview) -> list[str]:
-    return routing_reasons(RoutingSignals.from_review(review))
+def _reversed_phases(review: ContactReview, manifest: FrameManifest) -> bool:
+    """Compare citation windows only within a camera's own playback clock."""
+    frames = manifest.by_id()
+    earliest: dict[str, float] = {}
+    for _, phase in review.mechanism.phases():
+        times: dict[str, list[float]] = {}
+        for fid in phase.frame_ids:
+            frame = frames[fid]
+            times.setdefault(frame.clip_id, []).append(frame.time_s)
+        for angle, stamps in times.items():
+            if angle in earliest and max(stamps) < earliest[angle]:
+                return True
+            earliest[angle] = max(earliest.get(angle, min(stamps)), min(stamps))
+    return False
+
+
+def judge_reasons(review: ContactReview, manifest: FrameManifest | None = None) -> list[str]:
+    # The historical ablation has only location signals. Live decisions also
+    # evaluate the actual first injury, which can lead at a different location.
+    reasons = routing_reasons(RoutingSignals.from_review(review))
+    if not review.ranking or not review.injuries.ranking:
+        return reasons
+    first = review.injuries.ranking[0]
+    top = review.ranking[0]
+    if (first.region, first.side) != (top.region, top.side):
+        reasons.append("Leading injury and location disagree")
+    if review.injuries.preference == "tentative":
+        reasons.append("Leading injury is tentative")
+    row = next(r for r in review.rows if (r.region, r.side) == (first.region, first.side))
+    if row.visibility == "no" or row.loaded != "yes" or set(first.frame_ids).isdisjoint(row.frame_ids):
+        reasons.append("Leading injury lacks visible load evidence with a shared citation")
+    for name, phase in review.mechanism.phases():
+        if name == first.possible_onset and (
+            phase.visibility == "not_shown" or set(first.frame_ids).isdisjoint(phase.frame_ids)
+        ):
+            reasons.append("Leading injury lacks evidence from its proposed onset phase")
+    if manifest is not None and _reversed_phases(review, manifest):
+        reasons.append("Phase citations contradict playback order within an angle")
+    return reasons
 
 
 def _request_settings(model: str, effort: str, limit: int, system: str) -> dict:
@@ -363,14 +400,15 @@ class AdaptiveSession(NativeSession):
     """Find and review, with an optional independent ranking on the same images."""
 
     def __init__(self, config: RunConfig, effort: str, *, judge_effort: str | None = None,
-                 judge_policy: JudgePolicy = "auto"):
+                 judge_policy: JudgePolicy = "auto", defer_client: bool = False):
         if judge_policy not in ("auto", "always", "never"):
             raise RunStopped("Unknown judge policy.")
-        super().__init__(config, effort, judge_effort=judge_effort or JUDGE_EFFORT)
+        super().__init__(config, effort, judge_effort=judge_effort or JUDGE_EFFORT, defer_client=defer_client)
         self.judge_policy = judge_policy
         self.moments: list[dict] = []
         self.hypotheses: list[CaptureHypothesis] = []
         self.video_hashes: dict[str, str | None] = {}
+        self.locked_sources: dict[str, str] | None = None
         self.judge_fingerprint: str | None = None
         self.judge_offset = 0
 
@@ -414,7 +452,7 @@ class AdaptiveSession(NativeSession):
                 raise RunStopped("The saved review no longer passes validation.")
             self.judge_offset = max((int(p.stem.split("-")[-1])
                                      for p in (directory / "responses").glob("native_judge-*.json")), default=0)
-        reasons = judge_reasons(review)
+        reasons = judge_reasons(review, library.manifest)
         judge = self.judge_policy == "always" or (self.judge_policy == "auto" and bool(reasons))
         decision = dict(policy=self.judge_policy, requested=judge, reasons=reasons)
         if saved is None:
@@ -461,6 +499,8 @@ class AdaptiveSession(NativeSession):
         folder.mkdir()
         previews = VideoLibrary(self.config.model_copy(update=dict(output_dir=folder, max_frames=PREVIEW_LIMIT)))
         self.video_hashes = {clip.clip_id: clip.video_sha256 for clip in previews.sources.values()}
+        if self.locked_sources is not None and self.video_hashes != self.locked_sources:
+            raise RunStopped("Pilot input changed after preflight.")
         if len(previews.sources) > min(PREVIEW_LIMIT, self.config.max_frames // 4):
             raise RunStopped("Too many angles for the frame limit.")
         _take(previews, _overview(previews, PREVIEW_FPS, PREVIEW_LIMIT, "preview"))
@@ -540,7 +580,11 @@ class AdaptiveSession(NativeSession):
         marked = False
         started = time.monotonic()
         try:
-            count = self.client.responses.input_tokens.count(**payload).input_tokens
+            try:
+                count = self.client.responses.input_tokens.count(**payload).input_tokens
+            except (ValueError, TypeError, AttributeError, KeyError):
+                row.update(error="InvalidTokenCount")
+                raise RunStopped("Invalid token count response. No generation started.") from None
             if type(count) is not int or count <= 0:
                 raise RunStopped("Missing input token count. No generation started.")
             # Always budget the next mandatory review. Auto checks the judge only if triggered.
@@ -556,13 +600,23 @@ class AdaptiveSession(NativeSession):
                 marker.touch(exist_ok=False)
                 marked = True
             row.update(generation_started=True, estimated_cost_usd=None)
-            response = self.client.responses.with_raw_response.create(
-                **payload, store=False, max_output_tokens=limit).http_response.json()
+            raw = self.client.responses.with_raw_response.create(
+                **payload, store=False, max_output_tokens=limit).http_response
+            try:
+                response = raw.json()
+            except ValueError:
+                row.update(error="InvalidJSON")
+                raise RunStopped(f"Invalid {stage} response. Token usage unknown.") from None
+            if not isinstance(response, dict):
+                row.update(error="InvalidEnvelope")
+                raise RunStopped(f"Invalid {stage} response. Token usage unknown.")
             # Keep what was paid for before checking anything about it.
             (directory / "responses").mkdir(exist_ok=True)
             (directory / "responses" / f"{stage}-{attempt}.json").write_text(json.dumps(response, indent=2) + "\n")
             row["response_model"] = response.get("model")
-            usage = response.get("usage") or {}
+            usage = response.get("usage")
+            if not isinstance(usage, dict):
+                raise RunStopped("Missing token usage. Stopping to protect the budget.")
             inputs, outputs = usage.get("input_tokens"), usage.get("output_tokens")
             if type(inputs) is not int or type(outputs) is not int or min(inputs, outputs) < 0:
                 raise RunStopped("Missing token usage. Stopping to protect the budget.")
@@ -572,9 +626,17 @@ class AdaptiveSession(NativeSession):
             logging.info("%s · %s %s · estimated spend $%.4f", stage, model, row["effort"], self.spent)
             if self.spent > self.config.max_cost_usd:
                 raise RunStopped("Reported usage exceeded the estimated budget. Stopping.")
-            if response.get("status") != "completed" or not response.get("output"):
+            if not isinstance(response.get("model"), str) or not response["model"]:
+                raise RunStopped(f"Missing model identifier in {stage} response.")
+            if response.get("status") != "completed" or not isinstance(response.get("output"), list):
                 raise RunStopped(f"The {stage} answer was cut off or empty.")
-            return _output_text(response["output"])
+            try:
+                answer = _output_text(response["output"])
+            except (KeyError, TypeError):
+                raise RunStopped(f"Malformed {stage} output.") from None
+            if not answer.strip():
+                raise RunStopped(f"The {stage} answer was cut off or empty.")
+            return answer
         except RateLimitError:
             # An explicit rejection is safe to retry. Timeouts and missing usage are ambiguous.
             row.update(http_status=429, generation_started=False, estimated_cost_usd=0)

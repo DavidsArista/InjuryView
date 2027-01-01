@@ -85,7 +85,7 @@ def ablate(directory: Path, *, as_json: bool = False) -> str:
     if as_json:
         return json.dumps(report, indent=2)
     lines = [
-        "Retrospective judge policies · offline · no new inference",
+        "Retrospective judge policies · historical location triggers only · offline · no new inference",
         f"{report['paired']}/{report['attempted']} completed pairs · ${report['known_usd']:.5f} known across all attempts",
         "",
         "| Policy | Basis | Completed in cohort | Judged | Matches | Total estimated USD | Mean seconds |",

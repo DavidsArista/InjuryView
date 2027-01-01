@@ -328,7 +328,7 @@ def _rate(values: list[bool | None]) -> dict:
     return dict(count=hits, denominator=len(scored), rate=hits / len(scored) if scored else None)
 
 
-def _repeatability(rows: list[RegionScore], stage: str) -> dict:
+def _repeatability(rows: list[RegionScore], stage: str, *, semantic: bool = False) -> dict:
     """Pairwise agreement on the first specific pick within comparable repeats."""
     groups: dict[str, list[tuple]] = {}
     for row in rows:
@@ -342,7 +342,15 @@ def _repeatability(rows: list[RegionScore], stage: str) -> dict:
                p["architecture"], p["model"], p["finder_model"], p["finder_effort"], p["effort"],
                p["judge_policy"], p["judge_effort"], p["full_size_crops"], p["max_frames"], p["git_commit"],
                p.get("runtime"), p.get("experiment_type"), p.get("parent_run_id"))
-        pick = (score.side, score.region, score.injury_side, score.injury_region, _words(score.injury_type or ""))
+        # Keep distinct ambiguous answers distinct. Never count two failed
+        # normalizations as an agreement just because both returned None.
+        name = _words(score.injury_type or "")
+        if semantic and score.structure_id:
+            name = score.structure_id
+            canonical = structure_id(row.reference.get("structure"))
+            if canonical and name in {structure_id(a) for a in row.reference.get("aliases", [])}:
+                name = canonical
+        pick = (score.side, score.region, score.injury_side, score.injury_region, name)
         groups.setdefault(json.dumps(key, sort_keys=True), []).append(pick)
     return _rate([a == b for group in groups.values() for a, b in combinations(group, 2)])
 
@@ -361,6 +369,7 @@ def region_totals(rows: list[RegionScore]) -> dict:
                           for status in ("completed", "partial", "stopped")}
     for stage in ("reviewer", "judge"):
         scores = [s for r in unique if (s := getattr(r, stage)) is not None]
+        lexical = _repeatability(unique, stage)
         totals[stage] = dict(
             available=len(scores), unavailable=len(unique) - len(scores),
             side=_rate([s.side_correct for s in scores]),
@@ -369,7 +378,9 @@ def region_totals(rows: list[RegionScore]) -> dict:
             first_choice=_rate([s.first_choice_correct for s in scores]),
             false_alarm=_rate([s.false_alarm for s in scores]),
             abstention=_rate([s.region is None for s in scores]),
-            repeatability=_repeatability(unique, stage),
+            repeatability=lexical,  # Preserve the original field for existing consumers.
+            lexical_repeatability=lexical,
+            semantic_repeatability=_repeatability(unique, stage, semantic=True),
         )
     pairs = [(r.reviewer.first_choice_correct, r.judge.first_choice_correct)
              for r in unique if r.reviewer and r.judge
@@ -420,14 +431,14 @@ def region_summary(rows: list[RegionScore]) -> str:
               f"Completed · {rate(totals['completion'])} · {totals['statuses']['partial']} partial · "
               f"{totals['statuses']['stopped']} stopped",
               f"Conflicting labels excluded from performance scores · {len(totals['conflicting_labels'])}",
-              "", "| Stage | Available | Side | Region | Structure | Injury match | False alarms | Abstentions | Repeat agreement |",
-              "|---|---|---|---|---|---|---|---|---|"]
+              "", "| Stage | Available | Side | Region | Structure | Injury match | False alarms | Abstentions | Semantic agreement | Lexical agreement |",
+              "|---|---|---|---|---|---|---|---|---|---|"]
     for stage in ("reviewer", "judge"):
         metrics = totals[stage]
         available = metrics["available"]
         cells = [stage, f"{available}/{available + metrics['unavailable']}"]
         cells += [rate(metrics[k]) for k in ("side", "region", "structure", "first_choice", "false_alarm",
-                                              "abstention", "repeatability")]
+                                              "abstention", "semantic_repeatability", "lexical_repeatability")]
         lines.append("| " + " | ".join(cells) + " |")
     change, cost = totals["judge_impact"], totals["cost"]
     lines += ["", f"Judge impact on {change['denominator']} paired injury scores · {change['corrected']} corrected, "
