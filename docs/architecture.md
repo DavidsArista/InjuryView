@@ -1,18 +1,22 @@
-# Architecture C
+<a id="architecture-c"></a>
+
+# Adaptive Video Analysis Pipeline
 
 [Home](../README.md) · [Sample report](../examples/sample-report.md) · [Command reference](cli.md)
 
-A conspicuous collision can draw attention away from a change in stride a second earlier or a protective gesture much later. Architecture C spends its frame budget on several candidate moments. The local video reader keeps a sparse overview of every angle so a close-up retains context.
+A conspicuous collision can draw attention away from a change in stride a second earlier or a protective gesture much later. The pipeline divides its frame budget among several candidate moments and keeps an overview of every angle. Select it with `native-video --adaptive-finder`. [Compare the other workflows](cli.md#choose-a-workflow).
 
-![Plan, review, judge and generate a report](../assets/architecture.svg)
+![Video Input → Adaptive Frame Planner → Evidence Reviewer → Conditional Judge → Timestamped Report. Reviews can go directly to the report.](../assets/architecture.svg)
 
 ## What each model call sees
 
 | Stage | Inputs | Output | Hidden from this stage |
 | --- | --- | --- | --- |
-| Planner · Astra Medium | Labeled previews from each angle and a player description | Up to three possible explanations, missing evidence and one to three windows per angle | Public outcome and previous runs are left out of the prompt |
-| Reviewer · Astra High | Overview frames, targeted crops and player description | 16 observation rows, a timeline and separate location and injury rankings | Planner explanations |
-| Judge · Astra Medium | Same images and subject, categorical observations and frame IDs in fixed region order | Corrections, a fresh timeline and rankings | Planner explanations, reviewer prose, limitations and rankings |
+| Adaptive Frame Planner · Astra Medium | Labeled previews from each angle and a player description | Up to three possible explanations, missing evidence and one to three windows per angle | Public outcome and previous runs are left out of the prompt |
+| Evidence Reviewer · Astra High | Overview frames, targeted crops and player description | 16 observation rows, a timeline and separate location and injury rankings | Planner explanations |
+| Conditional Judge · Astra Medium | Same images and subject, categorical observations and frame IDs in fixed region order | Corrections, a fresh timeline and rankings | Planner explanations, reviewer prose, limitations and rankings |
+
+Under `--judge-policy auto`, uncertainty or missing evidence can trigger a second assessment. With `always`, every review goes to the judge. With `never`, the Evidence Reviewer supplies the final ranking. The application builds the **Timestamped Report** locally.
 
 The six historical comparisons used a broader table with prose and limitations. The current judge input has changed, so those verdicts describe the earlier prompt. Checkpoints from that prompt fail the request fingerprint check and require the matching code to resume.
 
@@ -45,7 +49,7 @@ python -m injury_analysis native-video \
   --max-cost-usd 2 --output runs/play-01
 ```
 
-Repeat the `--video` and `--label` pair for each additional angle. Use [structured player details](cli.md#identify-the-player) or a neutral `--subject` such as `Player 7 in white`. All analysis modes check subjects and angle labels against a [visual vocabulary](../src/injury_analysis/config.py). For angles use terms like `wide`, `front`, `sideline` or `angle2`. This reduces text leakage. Broadcast graphics and recognizable uniforms can still reveal identity. Keep the expected outcome out of the request. The comparison used `always` to request a judge on every review. The default `auto` calls the judge only on specified uncertainty checks. See the [judge rules](cli.md#architecture-c--adaptive-capture-and-conditional-judging).
+Repeat the `--video` and `--label` pair for each additional angle. Use [structured player details](cli.md#identify-the-player) or a neutral `--subject` such as `Player 7 in white`. All analysis modes check subjects and angle labels against a [visual vocabulary](../src/injury_analysis/config.py). For angles use terms like `wide`, `front`, `sideline` or `angle2`. This reduces text leakage. Broadcast graphics and recognizable uniforms can still reveal identity. Keep the expected outcome out of the request. The comparison used `always` to request a judge on every review. The default `auto` calls the judge only on specified uncertainty checks. See the [judge rules](cli.md#adaptive-video-analysis-pipeline).
 
 The cost limit applies to the whole run, including any judge resumes. Before starting a generation, the runner checks whether the remaining allowance can accommodate it. A low allowance can stop a run before judgment. A transport failure can leave only partial output. Check completion before interpreting any result.
 
@@ -82,7 +86,7 @@ In the structured report, `same_first_choice` compares the side and region only.
 - [Frame extraction and crop metadata](../src/injury_analysis/video/native.py)
 - [Observation table and evidence validation](../src/injury_analysis/models/region_table.py)
 - [Markdown reports](../src/injury_analysis/stages/region_report.py)
-- [Architecture C tests](../tests/test_sol_finder.py)
+- [Adaptive pipeline tests](../tests/test_sol_finder.py)
 
 
 [Score these artifacts offline](scoring.md). New runs record source hashes, the Git revision and working tree state when available, model settings, known token totals, usage uncertainty and the cumulative estimated spend. The per-request log retains returned model IDs when supplied.

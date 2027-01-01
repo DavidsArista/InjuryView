@@ -1,14 +1,16 @@
-# Phase 2 · Architecture C evaluation protocol v2
+<a id="phase-2--architecture-c-evaluation-protocol-v2"></a>
 
-[Home](../README.md) · [Frozen v2 settings](../eval/phase2-v2.json) · [Scoring rules](scoring.md)
+# Evaluation Protocol v2
+
+[Home](../README.md) · [Adaptive Video Analysis Pipeline](architecture.md) · [Frozen v2 settings](../eval/phase2-v2.json) · [Scoring rules](scoring.md)
 
 **Question.** On previously unused plays, how often does the judge correct the reviewer's first choice, and how often does it change a correct answer to an incorrect one? Track the cost of the extra call and false alarms on ordinary plays.
 
-Phase 2 fixes the method before collecting predictions. The Phase 3 pilot has no results yet. Exclude the [six development cases](evaluation.md), earlier exploratory plays and all alternate edits or angles of those events.
+The protocol fixes the method before collecting predictions. The planned [Held-Out Evaluation](#held-out-evaluation) has no results yet. Exclude the [six development cases](evaluation.md), earlier exploratory plays and all alternate edits or angles of those events.
 
 ## Frozen configuration
 
-The [v2 profile](../eval/phase2-v2.json) pins the Git objects for the application, checker and dependency files. It also fixes the sampling settings and system prompts. Use the commit that introduced the profile for all attempts. From a full clone, create a clean checkout with the same command CI uses.
+The [v2 profile](../eval/phase2-v2.json) pins the Git objects for the application, checker and dependency files. It also fixes the sampling settings and system prompts. Run the checker and all pilot attempts at [the frozen revision `b6f3bc7`](https://github.com/DavidsArista/InjuryView/commit/b6f3bc747fe4eafa6ce5ccaca0a033458ee3deaf). Later changes to the CLI help also change the source hash, so the checker will reject newer source trees. From a full clone, create the same clean checkout that CI uses.
 
 ```bash
 freeze=$(git log -1 --diff-filter=A --format=%H -- eval/phase2-v2.json)
@@ -30,7 +32,7 @@ For [v1](../eval/phase2.json), use the original checker and settings at [`d63559
 
 ## Rehearse offline
 
-From a clean checkout, use the [locked environment](../README.md#try-it-offline) and a new temporary directory. The demo uses scripted answers. It checks the settings without sending frames or using credentials.
+Inside the frozen worktree, create a fresh environment with the [quickstart](../README.md#try-it-offline) commands from `python3 -m venv .venv` through `uv sync --locked --extra dev --inexact`. The demo uses scripted answers. It checks the settings without sending frames or using credentials.
 
 ```bash
 python eval/check_phase2.py
@@ -55,7 +57,9 @@ The [checker](../eval/check_phase2.py) compares Git objects, recorded settings, 
 4. Keep a separate private [label file](scoring.md#label-a-play) and record the supporting source for each reference. Require a verified side, region and structure for the eight injury cases. A missing report alone cannot establish an uninjured control. Have a second person check labels independently, resolve conflicts before inference and keep visible mechanism observations separate from reported outcomes.
 5. Record the file hashes of the cohort, labels, approved aliases and attempt order before viewing predictions. Keep private files under `runs/phase2-v2/`. Document disagreements and later corrections separately. Any change to the method starts a new version.
 
-## Phase 3 analysis plan
+<a id="phase-3-analysis-plan"></a>
+
+## Held-Out Evaluation
 
 After separate authorization, schedule one attempt per play in each of three passes with `--experiment-type phase2-v2`. Use the same inputs and unique directories such as `runs/phase2-v2/p01-r1`. Save a ledger with one row per scheduled attempt, including missing outputs, failures and unknown charges. Keep the built-in retries. Do not replace failed attempts, manually resume them into the primary analysis or raise their caps.
 

@@ -1,4 +1,6 @@
-# Six replays with Architecture C
+<a id="six-replays-with-architecture-c"></a>
+
+# Six replays with the Adaptive Video Analysis Pipeline
 
 [Home](../README.md) · [Example report](../examples/sample-report.md) · [Method](architecture.md) · [Limitations](limitations.md)
 
@@ -12,7 +14,7 @@ The [earlier review](research-history/OPUS_ARCHITECTURE_REVIEW.md#7-independentl
 
 Each player link opens the public reference used for comparison. The table shortens the model wording. The [run data](../eval/architecture-c.json) preserves the first-choice text and stage costs.
 
-| Player | Previous C judge | Updated C reviewer | Updated C judge | Updated cost |
+| Player | Previous judge | Updated reviewer | Updated judge | Updated cost |
 | --- | --- | --- | --- | ---: |
 | [Caleb Williams](https://www.chicagobears.com/news/caleb-williams-week-to-week-with-hamstring-injury) | Right quadriceps strain | Right quadriceps strain | Right hamstring strain | $1.18 |
 | [Joe Milton](https://6abc.com/post/sources-eagles-joe-milton-iii-has-high-ankle-sprain-rest-season-jeopardy/20182963/) | Right knee PCL sprain | Left ankle contusion | Left high ankle sprain | $1.23 |
@@ -35,11 +37,11 @@ Compare the **first choice only** with the publicly reported side and anatomical
 
 ## How the comparison was made
 
-Each pair used the same source clips, angles and subject description. The updated runs used the Astra Medium planner, High reviewer and Medium judge with `--adaptive-finder --judge-policy always --max-cost-usd 2`. The earlier runs used the Sol finder. The earlier versions also differed in their prompts across cases. The second Richardson judge attempt was a manual retry with the same frames and review. The current [recovery workflow](architecture.md#recover-a-partial-judge) was added afterward. The comparison does not isolate the effect of frame selection or the judge.
+Each pair used the same source clips, angles and subject description. The updated runs used the Astra Medium planner, High reviewer and Medium judge with `--adaptive-finder --judge-policy always --max-cost-usd 2`. The earlier runs used GPT-6.2 Sol as the Adaptive Frame Planner. The earlier versions also differed in their prompts across cases. The second Richardson judge attempt was a manual retry with the same frames and review. The current [recovery workflow](architecture.md#recover-a-partial-judge) was added afterward. The comparison does not isolate the effect of frame selection or the judge.
 
 Each row represents one selected pair. Images can differ between the earlier and updated runs. In these runs, the judge saw the same images as its reviewer plus the observation table and limitations. The reviewer’s ranking fields were withheld. Current runs also withhold all reviewer prose. Shared inputs can lead both calls to make the same mistake.
 
-| Estimated costs | Previous C | Updated C |
+| Estimated costs | Previous pipeline | Updated pipeline |
 | --- | ---: | ---: |
 | Same five completed cases | $4.84 | $5.62 |
 | Mean per completed case | $0.97 | $1.12 |
@@ -95,6 +97,6 @@ The export has no independent location ranking, evidence table or frame citation
 
 ## What would make this stronger?
 
-The [Phase 2 protocol](phase-2.md) freezes the workflow and defines how to score previously unused plays, controls, abstentions and failures. The planned pilot will report the first attempt on each play separately from repeat agreement.
+The [Evaluation Protocol v2](phase-2.md) freezes the workflow and defines how to score previously unused plays, controls, abstentions and failures. The planned [Held-Out Evaluation](phase-2.md#held-out-evaluation) will report the first attempt on each play separately from repeat agreement.
 
 The public repository includes a [scripted offline demo](../README.md#try-it-offline) and a compact data export. Source broadcasts and generated frames are excluded. The demo exercises the software but cannot reproduce these predictions.

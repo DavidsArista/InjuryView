@@ -1,10 +1,12 @@
 # InjuryView architecture decisions
 
-A running record of what we chose, why, and what would change it. Newest entry first. See the [current workflow](docs/architecture.md) and the [earlier evaluation review](docs/research-history/OPUS_ARCHITECTURE_REVIEW.md).
+A running record of what we chose, why, and what would change it. Newest entry first. Start with the [Adaptive Video Analysis Pipeline](docs/architecture.md). Earlier entries retain the names used in the original runs. The [name and command guide](docs/research-history/README.md) connects them to the current documentation.
 
 ---
 
-## Phase 2 v2 · Verify the execution settings
+<a id="phase-2-v2--verify-the-execution-settings"></a>
+
+## Evaluation Protocol v2 · Verify the execution settings
 
 An exploratory 131-timestamp read exceeded FFmpeg's expression depth. Balanced additions preserve the timestamp windows and decode order at both the 180-frame review limit and 240-frame preview limit. The scorer now checks leading and trailing sites against the same structure vocabulary.
 

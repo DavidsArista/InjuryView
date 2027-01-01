@@ -60,7 +60,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    analyze = subparsers.add_parser("analyze", help="Analyze one or more local video clips")
+    analyze = subparsers.add_parser(
+        "analyze",
+        usage="%(prog)s --video PATH --output DIR [--pro | --light] [options]",
+        help="Analyze local clips with the original pipeline or Extended Evidence Review (--pro)",
+        description="Use the original analysis pipeline by default. Add --pro for Extended Evidence Review.",
+    )
     analyze.add_argument(
         "--video",
         required=True,
@@ -104,15 +109,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     analyze.add_argument("--model", default=None, help="Model name for the selected provider")
     analyze.add_argument("--pro", action="store_true",
-                         help="Use Muse Spark observations and GPT-6.3 Astra review and verdict")
+                         help="Extended Evidence Review combines Muse Spark observations with Astra decisions")
     analyze.add_argument("--light", action="store_true",
-                         help="Use Pro with low Astra reasoning and no optional investigations by default")
+                         help="Run Extended Evidence Review with low reasoning effort and no extra windows by default")
     analyze.add_argument("--judges-only", action="store_true",
-                         help="Reuse verified Pro evidence in --output and rerun only Astra")
+                         help="Reuse verified evidence from --pro or --light in --output and rerun only Astra")
     analyze.add_argument("--max-cost-usd", type=float,
-                         help="Pro estimated spend limit per invocation (default 5 USD)")
+                         help="Estimated spend limit for --pro or --light (default 5 USD)")
     analyze.add_argument("--max-investigations", type=int, choices=(0, 1, 2),
-                         help="Extra source windows Astra can request (Pro defaults to 2, Light to 0)")
+                         help="Extra windows Astra can request (defaults to 2 for --pro and 0 for --light)")
     analyze.add_argument("--mock", action="store_true", help="Use the deterministic fixture model")
     analyze.add_argument("--resume", action="store_true", help="Reuse extracted frames in the output directory")
     analyze.add_argument("--max-duration", type=float, default=120.0, help="Reject clips longer than this many seconds")
@@ -130,7 +135,7 @@ def build_parser() -> argparse.ArgumentParser:
         default="cited",
         help=(
             "Frames sent to the candidate and judge stages. 'cited' sends only frames cited by the "
-            "earlier passes; 'all' sends every extracted frame. Both observers and Pro judges "
+            "earlier passes; 'all' sends every extracted frame. Both observers and judges in Extended Evidence Review "
             "always receive all broad frames."
         ),
     )
@@ -153,7 +158,7 @@ def build_parser() -> argparse.ArgumentParser:
             "After the observer, re-read one short window per angle at full resolution: every source "
             "frame around the moment the observer nominates, with a crop of the followed player's hips "
             "to feet. Saved to second_look.json and shown in the report. It does not change the "
-            "candidate ranking or the judge outside Pro mode."
+            "candidate ranking or the judge outside Extended Evidence Review."
         ),
     )
     analyze.add_argument(
@@ -163,23 +168,34 @@ def build_parser() -> argparse.ArgumentParser:
         help="Most source frames in one second-look window. Frames nearest the nominated moment are kept.",
     )
 
-    native = subparsers.add_parser("native-video", help="Let Astra inspect silent local clips using video_read")
+    native = subparsers.add_parser(
+        "native-video",
+        usage="%(prog)s --video PATH --output DIR [--adaptive-finder | --a-plus | --muse-investigator | --combined] [options]",
+        help="Interactive Video Analysis (default) or Adaptive Video Analysis Pipeline (--adaptive-finder)",
+        description=(
+            "Interactive Video Analysis is the default. Astra requests frames as it examines each clip. "
+            "Use --adaptive-finder for the Adaptive Video Analysis Pipeline. "
+            "The Adaptive Frame Planner selects close-ups, the Evidence Reviewer ranks explanations "
+            "and the Conditional Judge can reassess the same frames. Results appear in the Timestamped Report."
+        ),
+    )
     native.add_argument("--raise-total-usd", type=float, help="Explicit new total cap for --resume-judge, including prior spend")
     native.add_argument("--resume-judge", action="store_true",
-                        help="Resume a partial Architecture C judge using the same arguments and total budget")
+                        help="Resume the Conditional Judge on a partial exploratory run with the same settings and budget")
     native.add_argument("--video", required=True, action="append", type=Path)
     native.add_argument("--label", action="append", help="One name per angle, required for multiple videos")
     native.add_argument("--subject", action="append", help="Player to follow, then optional other players")
     native.add_argument("--output", required=True, type=Path, help="New or empty run directory")
     architecture = native.add_mutually_exclusive_group()
     architecture.add_argument("--a-plus", action="store_true",
-                              help="Prepare footage with Muse or Astra and FFmpeg before independent review")
+                              help="Preprocessed Video Analysis prepares clips with Muse or Astra and FFmpeg before review")
     architecture.add_argument("--adaptive-finder", "--sol-finder", dest="sol_finder", action="store_true",
-                              help="Architecture C uses Astra to plan close-ups, review them and optionally judge")
+                              help="Run the Adaptive Video Analysis Pipeline with targeted close-ups and optional judgment")
     native.add_argument("--judge-policy", choices=("auto", "always", "never"),
                         help="With --adaptive-finder, judge uncertain reviews (auto, default), all or none")
     native.add_argument("--experiment-type", choices=("exploratory", "phase2-v2"),
-                        help="Label an adaptive run for offline verification (default: exploratory)")
+                        help="Label an adaptive run for the Held-Out Evaluation under Evaluation Protocol v2 "
+                             "(phase2-v2) or for exploratory use (default)")
     native.add_argument("--parent-run-id", help="Neutral ID of a prior run for an exploratory follow-up")
     architecture.add_argument("--combined", action="store_true", help="Use the original single-context review")
     architecture.add_argument("--muse-investigator", action="store_true",
@@ -192,7 +208,7 @@ def build_parser() -> argparse.ArgumentParser:
     native.add_argument("--judge-effort", choices=efforts,
                         help="Independent Astra judge effort (defaults to --effort, or medium with --adaptive-finder)")
     native.add_argument("--structured-judge", action="store_true",
-                        help="Use the A+ v2 judge prompt to compare up to three hypotheses (requires --a-plus)")
+                        help="Compare up to three hypotheses with the v2 judge prompt (requires --a-plus)")
     native.add_argument("--subscription", action="store_true",
                         help="Use ChatGPT-signed-in Codex for --a-plus. No API key or API fallback.")
     native.add_argument("--max-cost-usd", type=float, help="API spend limit across all turns (default 5)")
@@ -227,7 +243,7 @@ def build_parser() -> argparse.ArgumentParser:
     frames.add_argument("--runs-dir", type=Path, help="Re-extract the historical clips from their saved run directories")
     frames.add_argument("--json", action="store_true", help="Include per-play metrics and reviewer-only estimates")
 
-    ablate = subparsers.add_parser("ablate", help="Compare judge policies on the saved Architecture C export")
+    ablate = subparsers.add_parser("ablate", help="Compare judge policies on saved adaptive pipeline results")
     ablate.add_argument("--offline", action="store_true", required=True, help="Use saved predictions only")
     ablate.add_argument("--eval-dir", type=Path, default=Path("eval"), help="Directory of benchmark fixtures")
     ablate.add_argument("--json", action="store_true", help="Print per-event decisions and policy totals as JSON")

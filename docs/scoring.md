@@ -1,4 +1,6 @@
-# Score a saved Architecture C run
+<a id="score-a-saved-architecture-c-run"></a>
+
+# Score a saved run from the Adaptive Video Analysis Pipeline
 
 [Home](../README.md) · [Development results](evaluation.md) · [Architecture](architecture.md)
 
@@ -45,7 +47,7 @@ python -m injury_analysis score --annotations runs/labels.json \
   --runs runs/play-01 --output runs/scores.json
 ```
 
-Labels always use the original source hashes. For A+, the scorer maps each prepared angle back to its original through `preparation/plan.json`. New A+ runs record the plan digest. Legacy `analyze` runs with a recorded status must have completed successfully, even when older reports remain after a failed resume.
+Labels always use the original source hashes. For Preprocessed Video Analysis, the scorer maps each prepared angle back to its original through `preparation/plan.json`. New preprocessed runs record the plan digest. Legacy `analyze` runs with a recorded status must have completed successfully, even when older reports remain after a failed resume.
 
 ## Read the output
 
@@ -56,18 +58,18 @@ The terminal prints each stage and the JSON `runs` array keeps each event and an
 - Structure matching normalizes the first injury and reference aliases to a single `structure_id`. For example, “Partial ACL tear”, “ACL (anterior cruciate ligament) tear” and “anterior cruciate ligament sprain” map to `acl`. A trailing body location is accepted for recognized structure and location pairs. “Ulnar collateral ligament sprain of the elbow” and “elbow UCL sprain” both map to `ucl`. Unlisted names require an exact normalized match. Common negations, competing structures and contradictory sides receive no credit. “Sprain or tear” can describe one structure. This conservative text check can miss unfamiliar wording and does not assess severity or mechanism.
 - An empty ranking is an abstention. It misses known injury labels. On controls, any ranked location counts as a false alarm. Exclude mock runs from performance estimates.
 - A skipped, failed or unavailable judge has no accuracy score. Count it separately when reporting completion. A partial run can still supply a valid reviewer score. A legacy run with only location predictions leaves structure unscored.
-- The scorer checks current Architecture C reports against the decision manifest, including citations and ranking constraints. It verifies saved hashes where available. Older runs can lack hashes, so these checks cannot prove their original contents.
+- The scorer checks current adaptive reports against the decision manifest, including citations and ranking constraints. It verifies saved hashes where available. Older runs can lack hashes, so these checks cannot prove their original contents.
 - Check `provenance` for source hashes, model choices, reported tokens, costs and available Git metadata. Use the totals when multiple annotators score one play.
 
-**Hamstring scoring revision.** The scorer now maps “hamstring musculotendinous strain” and “hamstring muscle–tendon strain” to `hamstring`. A generic “muscle–tendon strain” still lacks a named structure. This change postdates the [frozen Phase 2 profile](../eval/phase2.json). Keep rescored results separate from the original scores.
+**Hamstring scoring revision.** The scorer now maps “hamstring musculotendinous strain” and “hamstring muscle–tendon strain” to `hamstring`. A generic “muscle–tendon strain” still lacks a named structure. This change postdates the [original Evaluation Protocol](../eval/phase2.json). Keep rescored results separate from the original scores.
 
-**[Phase 2 v2](../eval/phase2-v2.json)** includes that revision and checks recognized leading and trailing body sites against the same structure vocabulary. “Elbow ACL sprain” and “ACL sprain of the elbow” both miss a knee ACL reference, even if the structured location says knee. Historical reports can still be scored. Save revised scores separately. Repeat agreement now groups runs by recorded runtime settings, experiment type and parent ID as well as the inputs and revision.
+**[Evaluation Protocol v2](../eval/phase2-v2.json)** includes that revision and checks recognized leading and trailing body sites against the same structure vocabulary. “Elbow ACL sprain” and “ACL sprain of the elbow” both miss a knee ACL reference, even if the structured location says knee. Historical reports can still be scored. Save revised scores separately. Repeat agreement now groups runs by recorded runtime settings, experiment type and parent ID as well as the inputs and revision.
 
 ## Compare several runs
 
 Pass multiple directories after `--runs`. If a directory is invalid, the command reports the error and exits with status 2. It still prints and saves valid results, with the errors in JSON. The same resolved directory counts once.
 
-The terminal summary and JSON `region_totals` cover Architecture C. Mocks remain visible in the individual rows and are excluded from totals. Matching annotations count once. Conflicting event IDs or references for a run exclude that run from performance totals and keep its cost. Resolve conflicts before drawing conclusions.
+The terminal summary and JSON `region_totals` cover the adaptive pipeline. Mocks remain visible in the individual rows and are excluded from totals. Matching annotations count once. Conflicting event IDs or references for a run exclude that run from performance totals and keep its cost. Resolve conflicts before drawing conclusions.
 
 - Each metric gives the count, eligible denominator and rate. A dash or null rate means there were no eligible observations. Judge impact counts corrected, worsened and unchanged **correctness** on paired, fully labelled injury picks. Two different wrong answers count as unchanged.
 - Repeat agreement compares every pair of available outputs for the same event, clips, subject, recorded revision and model settings. Both the first location and the injury’s side, region and normalized name must agree. Two abstentions agree. Missing historical revision fields can hide changes between runs.

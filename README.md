@@ -16,22 +16,28 @@ In an 18-second replay, the runner shortened his stride, slid with one leg folde
 
 | Stage | First choice | What influenced the ranking |
 | --- | --- | --- |
-| Reviewer | Right quadriceps strain | The knee bent deeply as the runner slid. |
-| Judge | Right hamstring strain | The stride changed before the slide. A later reach pointed to the back of the thigh. |
+| Evidence Reviewer | Right quadriceps strain | The knee bent deeply as the runner slid. |
+| Conditional Judge | Right hamstring strain | The stride changed before the slide. A later reach pointed to the back of the thigh. |
 
 Both choices were tentative. A deliberate slide and a cramp remained plausible. [Follow the evidence through the replay](examples/sample-report.md), including the gesture the judge cited at 16.9 seconds.
 
 > **Research prototype.** Video alone cannot establish a diagnosis, injury severity or readiness to return to play. The output is for reviewing hypotheses. [Limitations and data handling](docs/limitations.md)
 
-## How it works
+<a id="how-it-works"></a>
 
-![Architecture C follows three stages. A planner selects frames, a reviewer checks 16 body regions, and a judge ranks the evidence without seeing the reviewer's picks.](assets/architecture.svg)
+## Adaptive Video Analysis Pipeline
 
-The current experiment, **Architecture C**, keeps an overview of every angle and adds close-ups where competing explanations might differ. FFmpeg extracts the images locally. A separate judge sees the same images plus categorical observations and cited frame IDs in a fixed order. Reviewer prose, limitations and rankings stay private to the review stage. Both assessments use the same model and can share errors.
+![Video Input → Adaptive Frame Planner → Evidence Reviewer → Conditional Judge → Timestamped Report. If the judge is skipped, the report uses the reviewer's ranking.](assets/architecture.svg)
 
-[Explore Architecture C](docs/architecture.md) · [Compare earlier approaches](docs/research-history/README.md)
+1. **Adaptive Frame Planner** scans each camera angle and selects moments for close-ups. FFmpeg extracts the frames locally.
+2. **Evidence Reviewer** checks 16 body regions and ranks explanations using evidence from before, during and after contact.
+3. **Conditional Judge** reassesses the same frames when the review triggers an uncertainty check. It sees categorical observations and frame IDs. The reviewer's reasoning and rankings stay hidden. Both calls use the same model and can share errors.
 
-**Phase 2 · Evaluation protocol v2.** We froze the application, scoring rules and runtime settings for a pilot on ten previously unused plays, including two controls. [Rehearse the frozen version offline](docs/phase-2.md).
+The **Timestamped Report** links each hypothesis to the frames that support or challenge it. The default `auto` policy can skip the judge. The demo uses `always` to show both assessments.
+
+[Explore the pipeline](docs/architecture.md) · [Compare earlier approaches](docs/research-history/README.md)
+
+**[Evaluation Protocol v2](docs/phase-2.md)** freezes the application, scoring rules and runtime settings for a planned [Held-Out Evaluation](docs/phase-2.md#held-out-evaluation) on ten previously unused plays, including two controls.
 
 ## What happened in testing
 
@@ -81,7 +87,18 @@ python -m injury_analysis native-video --adaptive-finder --judge-policy always -
 
 **Run the synthetic demo.** Open `runs/demo/report.md` for the summary and `runs/demo/details.md` for the frame links. Expect **No supported injury area**. This scripted demo runs the extraction and reporting code without credentials, model calls or API charges. Use a new or empty output directory for each run. See the [CLI limits](docs/cli.md#requirements) for video size, duration checks and resume behavior.
 
-Before using a real clip, read the [paid run instructions](docs/architecture.md#run-your-own-clip) and [privacy notes](docs/limitations.md#footage-privacy-and-costs). The plain `native-video` command defaults to Architecture A. Pass `--adaptive-finder` to select C.
+Before using a real clip, read the [paid run instructions](docs/architecture.md#run-your-own-clip) and [privacy notes](docs/limitations.md#footage-privacy-and-costs).
+
+## Choose a workflow
+
+| Workflow | Command | When to use it |
+| --- | --- | --- |
+| [Adaptive Video Analysis Pipeline](docs/architecture.md) | `native-video --adaptive-finder` | Reproduce the demo workflow with targeted close-ups and an optional judge. |
+| [Interactive Video Analysis](docs/cli.md#interactive-video-analysis) | `native-video` | Let the investigator request frames as it watches. This is the default for this command. |
+| [Preprocessed Video Analysis](docs/cli.md#preprocessed-video-analysis) | `native-video --a-plus` | Prepare clips before the interactive review. |
+| [Extended Evidence Review](docs/cli.md#extended-evidence-review) | `analyze --pro` | Compare Muse observations with Astra decisions and follow-up requests. |
+
+See the [command reference](docs/cli.md#choose-a-workflow) for inputs, costs and additional modes.
 
 ## Explore the project
 
