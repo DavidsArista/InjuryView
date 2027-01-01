@@ -1,5 +1,6 @@
 import hashlib
 import json
+from types import SimpleNamespace
 
 import httpx2
 import pytest
@@ -512,13 +513,19 @@ def test_adaptive_upper_body_and_resolution(tmp_path):
         assert moments[0]["output_sizes"]["focus"]["width"] == max(widths)
 
 
-def test_rate_limit_preserves_review_and_judge_only_resume(tmp_path, video, monkeypatch):
-    sent = _install(monkeypatch, verdict=[429, 429, _verdict()])
+@pytest.fixture
+def retry_waits(monkeypatch):
+    # Replace only this module's clock so unrelated library sleeps keep working.
     waits = []
-    monkeypatch.setattr(sol.time, "sleep", waits.append)
+    monkeypatch.setattr(sol, "time", SimpleNamespace(monotonic=sol.time.monotonic, sleep=waits.append))
+    return waits
+
+
+def test_rate_limit_preserves_review_and_judge_only_resume(tmp_path, video, monkeypatch, retry_waits):
+    sent = _install(monkeypatch, verdict=[429, 429, _verdict()])
     out = tmp_path / "partial"
     assert _run(video, out) == 2
-    assert waits == [2] and sent[2] == sent[3]
+    assert retry_waits == [2] and sent[2] == sent[3]
     config = json.loads((out / "run_config.json").read_text())
     assert config["status"] == "partial" and config["final_source"] == "review"
     assert config["known_input_tokens"] == 40000 and config["known_output_tokens"] == 2000
@@ -559,11 +566,10 @@ def test_rate_limit_preserves_review_and_judge_only_resume(tmp_path, video, monk
     assert "Partial result" not in (out / "report.md").read_text()
 
 
-def test_transient_429_and_unknown_cost(tmp_path, video, monkeypatch):
-    monkeypatch.setattr(sol.time, "sleep", lambda *_: None)
+def test_transient_429_and_unknown_cost(tmp_path, video, monkeypatch, retry_waits):
     sent = _install(monkeypatch, verdict=[429, _verdict()])
     assert _run(video, tmp_path / "retry") == 0
-    assert len(sent) == 4 and sent[2] == sent[3]
+    assert retry_waits == [2] and len(sent) == 4 and sent[2] == sent[3]
     sent = _install(monkeypatch, verdict=[httpx2.ReadTimeout("test timeout")])
     out = tmp_path / "timeout"
     assert _run(video, out) == 2
@@ -571,7 +577,7 @@ def test_transient_429_and_unknown_cost(tmp_path, video, monkeypatch):
     assert config["status"] == "partial" and config["unknown_usage"]
     assert _run(video, out, "--resume-judge") == 2
     assert _run(video, out, "--resume-judge", "--raise-total-usd", "7") == 2
-    assert len(sent) == 3
+    assert retry_waits == [2] and len(sent) == 3
 
 
 @pytest.mark.parametrize("flag,text", [
