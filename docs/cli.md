@@ -333,7 +333,15 @@ The estimated budget is checked before generation and after usage returns.
 A response can exceed the estimate. Its cost stays recorded and the run stops. If a requested judge cannot fit, the run stops and keeps the
 saved responses. Percentages are uncalibrated.
 
-For a partial judge, [follow the recovery instructions](architecture.md#recover-a-partial-judge).
+Adaptive runs default to `--experiment-type exploratory`. For a new follow-up,
+pass `--parent-run-id p02` to record a neutral ID locally. Repeat that option if
+resuming the follow-up. The [frozen pilot](phase-2.md) requires
+`--experiment-type phase2-v2` and excludes parent runs and resumptions.
+`run_config.json` records sampling parameters and each stage's requested model,
+effort, output limit and system prompt hash under `runtime`. Each live attempt
+records the request settings in `usage.jsonl`, including retries.
+
+For a partial exploratory judge, [follow the recovery instructions](architecture.md#recover-a-partial-judge).
 Use `--resume-judge` with the saved cap. Only add `--raise-total-usd` to authorize a higher cumulative cap.
 
 The planner has a 4,000-token output limit. Review and judgment retain 16,000

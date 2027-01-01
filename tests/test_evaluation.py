@@ -314,6 +314,10 @@ def test_structure_ignores_severity_and_alias_order(name):
 
 
 @pytest.mark.parametrize("name,region,structure,expected_id", [
+    ("Knee ACL (anterior cruciate ligament) sprain", "knee", "ACL", "acl"),
+    ("Medial elbow UCL sprain", "elbow_forearm", "UCL", "ucl"),
+    ("Thigh hamstring strain", "hip_thigh", "hamstring", "hamstring"),
+    ("Ankle syndesmosis sprain", "ankle_foot", "high ankle", "ankle_syndesmosis"),
     ("Ulnar collateral ligament sprain of the elbow", "elbow_forearm", "ulnar collateral ligament", "ucl"),
     ("UCL sprain of the right elbow", "elbow_forearm", "UCL", "ucl"),
     ("Ulnar collateral ligament (UCL) sprain or tear of the elbow", "elbow_forearm", "UCL", "ucl"),
@@ -321,7 +325,7 @@ def test_structure_ignores_severity_and_alias_order(name):
     ("Hamstring strain of the thigh", "hip_thigh", "hamstring", "hamstring"),
     ("Syndesmotic sprain of the ankle", "ankle_foot", "high ankle", "ankle_syndesmosis"),
 ])
-def test_site_suffix_preserves_first_injury_match(name, region, structure, expected_id):
+def test_compatible_site_preserves_first_injury_match(name, region, structure, expected_id):
     from injury_analysis.region_scoring import FirstPick, Reference, assess_first_pick
 
     ref = Reference(side="right", region=region, structure=structure)
@@ -329,6 +333,20 @@ def test_site_suffix_preserves_first_injury_match(name, region, structure, expec
     result = assess_first_pick(pick, ref)
     assert result is not None and result.structure_id == expected_id
     assert result.structure_correct and result.first_choice_correct
+
+
+@pytest.mark.parametrize("name", [
+    "Elbow ACL sprain", "Ankle ACL sprain", "Thigh ACL sprain", "Left medial elbow ACL tear",
+    "Elbow anterior cruciate ligament (ACL) tear", "Elbow ACL sprain of the knee",
+    "Knee ACL sprain of the elbow", "ACL sprain of the elbow",
+])
+def test_conflicting_site_cannot_earn_structure_credit(name):
+    from injury_analysis.region_scoring import FirstPick, Reference, assess_first_pick
+
+    ref = Reference(side="left", region="knee", structure="anterior cruciate ligament", aliases=["ACL"])
+    result = assess_first_pick(FirstPick(side="left", region="knee", injury_type=name), ref)
+    assert result.side_correct and result.region_correct
+    assert result.structure_correct is False and result.first_choice_correct is False
 
 
 @pytest.mark.parametrize("name", [

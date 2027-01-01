@@ -61,6 +61,8 @@ The terminal prints each stage and the JSON `runs` array keeps each event and an
 
 **Hamstring scoring revision.** The scorer now maps “hamstring musculotendinous strain” and “hamstring muscle–tendon strain” to `hamstring`. A generic “muscle–tendon strain” still lacks a named structure. This change postdates the [frozen Phase 2 profile](../eval/phase2.json). Keep rescored results separate from the original scores.
 
+**[Phase 2 v2](../eval/phase2-v2.json)** includes that revision and checks recognized leading and trailing body sites against the same structure vocabulary. “Elbow ACL sprain” and “ACL sprain of the elbow” both miss a knee ACL reference, even if the structured location says knee. Historical reports can still be scored. Save revised scores separately. Repeat agreement now groups runs by recorded runtime settings, experiment type and parent ID as well as the inputs and revision.
+
 ## Compare several runs
 
 Pass multiple directories after `--runs`. If a directory is invalid, the command reports the error and exits with status 2. It still prints and saves valid results, with the errors in JSON. The same resolved directory counts once.

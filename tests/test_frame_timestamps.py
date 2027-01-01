@@ -2,7 +2,8 @@ import pytest
 
 from injury_analysis.stages.materials import model_images
 from injury_analysis.video.contact_sheet import build_contact_sheets
-from injury_analysis.video.frames import extract_frames, select_frames, target_times
+from injury_analysis.video.ffmpeg import run_command
+from injury_analysis.video.frames import _extract_selected_jpegs, _source_epsilon, extract_frames, select_frames, target_times
 from injury_analysis.video.metadata import ProbedFrame, inspect_video
 from injury_analysis.video.synthetic import write_synthetic_video
 
@@ -109,3 +110,27 @@ def test_timestamps_are_not_synthesized_from_a_nominal_30fps_index(tmp_path):
         assert record.time_s == pytest.approx(by_index[record.source_frame_index].time_s, abs=1e-6)
         deviations.append(abs(record.time_s - (record.source_frame_index / 30)))
     assert max(deviations) > 1e-4
+
+
+@pytest.fixture(scope="module")
+def long_sequence(tmp_path_factory):
+    root = tmp_path_factory.mktemp("timestamps")
+    path = root / "long.mp4"
+    write_synthetic_video(path, duration_s=9, fps="30", size="160x120")
+    _, probed = inspect_video(path)
+    # Decode every frame without the select filter for an independent pixel/order reference.
+    run_command(["ffmpeg", "-loglevel", "error", "-copyts", "-i", str(path), "-fps_mode", "vfr",
+                 "-q:v", "2", "-start_number", "0", str(root / "source_%04d.jpg")])
+    selected = select_frames(probed, broad_fps=30, focused_fps=30, focus_start_s=None,
+                             focus_end_s=None, max_frames=270)
+    return path, selected, _source_epsilon(probed)
+
+
+@pytest.mark.parametrize("count", [131, 180, 240])
+def test_long_timestamp_selection_preserves_frame_identities(long_sequence, tmp_path, count):
+    path, frames, epsilon = long_sequence
+    selected = [frames[i * len(frames) // count] for i in range(count)]
+    _extract_selected_jpegs(path, tmp_path, selected, epsilon=epsilon)
+    for i, frame in enumerate(selected, 1):
+        expected = path.parent / f"source_{frame.source_frame_index:04d}.jpg"
+        assert (tmp_path / f"f{i:03d}.jpg").read_bytes() == expected.read_bytes()

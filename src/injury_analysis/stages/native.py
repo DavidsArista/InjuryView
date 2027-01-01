@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 import time
 
 from filelock import FileLock, Timeout
@@ -12,7 +13,7 @@ from injury_analysis.errors import RunStopped
 from injury_analysis.models.native import MAX_TURNS, NativeReport, NativeSession
 from injury_analysis.models.native_muse import MuseSession, OVERVIEW, FOCUS, EXTRA
 from injury_analysis.models.native_plus import PlusSession, OVERVIEW_LIMIT, BEFORE, AFTER, PREPARATION_TURNS
-from injury_analysis.models.native_sol import FINDER_EFFORT, FINDER_OUTPUT_LIMIT, PREVIEW_LIMIT, AdaptiveSession, JudgePolicy
+from injury_analysis.models.native_sol import AdaptiveSession, JudgePolicy
 from injury_analysis.models.schemas import JudgedVerdict, NativeVerdict
 from injury_analysis.models.subscription import SubscriptionPlusSession
 from injury_analysis.models.validation import mentioned_frame_ids
@@ -123,6 +124,7 @@ def run_native_video(config: RunConfig, effort: str, *, combined: bool = False,
                      preparation_effort: str | None = None, judge_effort: str | None = None,
                      structured_judge: bool = False, subscription: bool = False,
                      sol_finder: bool = False, judge_policy: JudgePolicy | None = None,
+                     experiment_type: str | None = None, parent_run_id: str | None = None,
                      resume_judge: bool = False, raise_total_usd: float | None = None) -> float:
     directory = config.output_dir
     if not config.clips or config.max_frames < len(config.clips) or not math.isfinite(config.max_duration_s):
@@ -133,6 +135,12 @@ def run_native_video(config: RunConfig, effort: str, *, combined: bool = False,
         raise RunStopped("--raise-total-usd requires --resume-judge and a larger, finite total budget.")
     if resume_judge and not sol_finder:
         raise RunStopped("--resume-judge requires --adaptive-finder.")
+    if (experiment_type is not None or parent_run_id is not None) and not sol_finder:
+        raise RunStopped("Experiment metadata requires --adaptive-finder.")
+    if parent_run_id is not None and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}", parent_run_id):
+        raise RunStopped("Use a neutral run ID without paths or spaces for --parent-run-id.")
+    if experiment_type == "phase2-v2" and (parent_run_id is not None or resume_judge):
+        raise RunStopped("The Phase 2 pilot excludes follow-ups and judge resumptions.")
     if not resume_judge and directory.exists() and (not directory.is_dir() or any(directory.iterdir())):
         raise RunStopped("Use a new or empty output directory for a native video run.")
     if sum((combined, muse_investigator, a_plus, sol_finder)) > 1:
@@ -177,8 +185,12 @@ def run_native_video(config: RunConfig, effort: str, *, combined: bool = False,
                         max_turns=2, max_judge_attempts=3, overview_frames=OVERVIEW,
                         focus_frames=FOCUS, extra_frames=EXTRA, max_additional_looks=1)
     if isinstance(session, AdaptiveSession):
-        settings.update(architecture="adaptive_finder", finder_model=ASTRA_MODEL, finder_effort=FINDER_EFFORT,
-                        finder_output_limit=FINDER_OUTPUT_LIMIT, max_preview_frames=PREVIEW_LIMIT,
+        runtime = session.runtime_settings()
+        finder = runtime["stages"]["find_moments"]
+        settings.update(architecture="adaptive_finder", runtime=runtime, model=runtime["stages"]["region_review"]["model"],
+                        experiment_type=experiment_type or "exploratory", parent_run_id=parent_run_id,
+                        finder_model=finder["model"], finder_effort=finder["effort"],
+                        finder_output_limit=finder["max_output_tokens"], max_preview_frames=runtime["sampling"]["preview_limit"],
                         judge_policy=session.judge_policy, max_turns=2, max_finder_attempts=2,
                         max_judge_attempts=0 if session.judge_policy == "never" else 2)
     if a_plus:

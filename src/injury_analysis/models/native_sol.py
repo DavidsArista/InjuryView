@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
@@ -28,6 +29,7 @@ from injury_analysis.models.schemas import APIModel
 from injury_analysis.models.validation import _lint
 from injury_analysis.stages.isolation import assert_safe_prompt
 from injury_analysis.stages.materials import subject_block
+from injury_analysis.video import ffmpeg, frames
 from injury_analysis.video.frames import FrameManifest
 from injury_analysis.video.native import VideoLibrary
 
@@ -352,6 +354,11 @@ def judge_reasons(review: ContactReview) -> list[str]:
     return routing_reasons(RoutingSignals.from_review(review))
 
 
+def _request_settings(model: str, effort: str, limit: int, system: str) -> dict:
+    return dict(model=model, effort=effort, max_output_tokens=limit,
+                system_prompt_sha256=hashlib.sha256(system.encode()).hexdigest())
+
+
 class AdaptiveSession(NativeSession):
     """Find and review, with an optional independent ranking on the same images."""
 
@@ -366,6 +373,28 @@ class AdaptiveSession(NativeSession):
         self.video_hashes: dict[str, str | None] = {}
         self.judge_fingerprint: str | None = None
         self.judge_offset = 0
+
+    def runtime_settings(self) -> dict:
+        """Snapshot the same module globals used for sampling and generation, even on early stops."""
+        return dict(
+            stages={
+                "find_moments": _request_settings(ASTRA_MODEL, FINDER_EFFORT, FINDER_OUTPUT_LIMIT, FIND_MOMENTS),
+                "region_review": _request_settings(ASTRA_MODEL, self.effort, OUTPUT_LIMIT, CONTACT_TABLE),
+                "native_judge": _request_settings(ASTRA_MODEL, self.judge_effort, OUTPUT_LIMIT, REGION_JUDGE),
+            },
+            sampling=dict(
+                frame_selection_version=frames.FRAME_SELECTION_VERSION,
+                # Earlier exploratory scripts replaced the extractor's command runner at runtime.
+                custom_ffmpeg_runner=frames.run_command is not ffmpeg.run_command,
+                preview_fps=PREVIEW_FPS, preview_limit=PREVIEW_LIMIT, preview_side=PREVIEW_SIDE,
+                overview_fps=OVERVIEW_FPS, burst_fps=BURST_FPS, burst_radius_s=BURST_RADIUS_S,
+                margin_s=MARGIN_S, margin_percent=MARGIN_PERCENT,
+                patch_limit=FULL_PATCH_LIMIT if self.config.full_size_crops else PATCH_LIMIT,
+                crop_side=None if self.config.full_size_crops else CROP_SIDE,
+                rates={name: list(rate) for name, rate in RATES.items()},
+                least=LEAST, least_frames=LEAST_FRAMES,
+            ),
+        )
 
     def run(self, *, saved: VideoLibrary | None = None) -> tuple[VideoLibrary, RegionReport]:
         directory = self.config.output_dir
@@ -504,7 +533,8 @@ class AdaptiveSession(NativeSession):
             raise RunStopped("No live client configured.")
         directory, model = self.config.output_dir, payload["model"]
         limit = FINDER_OUTPUT_LIMIT if stage == "find_moments" else OUTPUT_LIMIT
-        row = dict(stage=stage, turn=attempt, rate_limit_retry=retry, provider="openai", model=model, effort=payload["reasoning"]["effort"],
+        row = dict(stage=stage, turn=attempt, rate_limit_retry=retry, provider="openai",
+                   **_request_settings(model, payload["reasoning"]["effort"], limit, payload["instructions"]),
                    images=images, generation_started=False, estimated_cost_usd=0)
         marker = directory / ".judge-in-flight"
         marked = False
@@ -531,7 +561,7 @@ class AdaptiveSession(NativeSession):
             # Keep what was paid for before checking anything about it.
             (directory / "responses").mkdir(exist_ok=True)
             (directory / "responses" / f"{stage}-{attempt}.json").write_text(json.dumps(response, indent=2) + "\n")
-            row["response_model"] = response.get("model", model)
+            row["response_model"] = response.get("model")
             usage = response.get("usage") or {}
             inputs, outputs = usage.get("input_tokens"), usage.get("output_tokens")
             if type(inputs) is not int or type(outputs) is not int or min(inputs, outputs) < 0:

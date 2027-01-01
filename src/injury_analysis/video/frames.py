@@ -10,6 +10,7 @@ from injury_analysis.video.ffmpeg import run_command
 from injury_analysis.video.metadata import ProbedFrame, VideoMetadata
 
 Sampling = Literal["broad", "focused", "both", "review"]
+FRAME_SELECTION_VERSION = "pts-balanced-v1"
 
 
 class FrameRecord(BaseModel):
@@ -267,6 +268,16 @@ def _assign(probed: list[ProbedFrame], targets: list[float], label: str) -> dict
     return chosen
 
 
+def _balanced_sum(clauses: list[str]) -> str:
+    """Keep FFmpeg's expression depth logarithmic even for a full preview batch."""
+    if not clauses:
+        raise InjuryAnalysisError("Frame extraction requires at least one timestamp.")
+    if len(clauses) == 1:
+        return clauses[0]
+    middle = len(clauses) // 2
+    return f"({_balanced_sum(clauses[:middle])}+{_balanced_sum(clauses[middle:])})"
+
+
 def _extract_selected_jpegs(
     video_path: Path,
     frames_dir: Path,
@@ -281,7 +292,7 @@ def _extract_selected_jpegs(
         low = frame.pts_s - epsilon
         high = frame.pts_s + epsilon
         clauses.append(f"between(t\\,{low:.6f}\\,{high:.6f})")
-    select_expr = "+".join(clauses)
+    select_expr = _balanced_sum(clauses)
     pattern = frames_dir / "tmp_%04d.jpg"
     run_command(
         [

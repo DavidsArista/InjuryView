@@ -1,3 +1,4 @@
+import hashlib
 import json
 
 import httpx2
@@ -91,7 +92,7 @@ def _install(monkeypatch, *, plan=None, table=None, verdict=None):
         if isinstance(answer, Exception):
             raise answer
         return httpx2.Response(200, json={
-            "status": "completed", "usage": {"input_tokens": 20000, "output_tokens": 1000},
+            "status": "completed", "model": body["model"], "usage": {"input_tokens": 20000, "output_tokens": 1000},
             "output": [{"type": "message", "content": [{"type": "output_text", "text": json.dumps(answer)}]}]})
 
     monkeypatch.setattr("injury_analysis.models.native.OpenAI", lambda **kwargs: OpenAI(
@@ -120,6 +121,13 @@ def test_three_calls_use_the_chosen_models_and_efforts(tmp_path, video, monkeypa
     assert [r["estimated_cost_usd"] for r in rows] == pytest.approx([0.24, 0.24, 0.24])
     config = json.loads((out / "run_config.json").read_text())
     assert config["architecture"] == "adaptive_finder" and config["status"] == "completed"
+    for body, row in zip(sent, rows, strict=True):
+        recorded = config["runtime"]["stages"][row["stage"]]
+        assert recorded["max_output_tokens"] == row["max_output_tokens"] == body["max_output_tokens"]
+        assert recorded["model"] == row["response_model"] == body["model"]
+        assert recorded["system_prompt_sha256"] == row["system_prompt_sha256"] == hashlib.sha256(
+            body["instructions"].encode()
+        ).hexdigest()
     assert (config["finder_model"], config["effort"], config["judge_effort"]) == ("gpt-6.3-astra", "high", "medium")
     text = capsys.readouterr().out
     assert "#1 injury guess" in text and "Lateral ankle sprain (left ankle or foot)" in text
@@ -524,6 +532,9 @@ def test_rate_limit_preserves_review_and_judge_only_resume(tmp_path, video, monk
     assert _run(video, out, "--resume-judge", "--max-cost-usd", "6") == 2
     assert _run(video, out, "--resume-judge", "--judge-effort", "high") == 2
     assert _run(video, out, "--resume-judge", "--subject", "Player 9") == 2
+    with monkeypatch.context() as context:
+        context.setattr(sol, "OUTPUT_LIMIT", 11_000)
+        assert _run(video, out, "--resume-judge") == 2
     frame = out / "frames/f001.jpg"
     original = frame.read_bytes()
     frame.unlink()

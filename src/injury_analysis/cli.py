@@ -178,6 +178,9 @@ def build_parser() -> argparse.ArgumentParser:
                               help="Architecture C uses Astra to plan close-ups, review them and optionally judge")
     native.add_argument("--judge-policy", choices=("auto", "always", "never"),
                         help="With --adaptive-finder, judge uncertain reviews (auto, default), all or none")
+    native.add_argument("--experiment-type", choices=("exploratory", "phase2-v2"),
+                        help="Label an adaptive run for offline verification (default: exploratory)")
+    native.add_argument("--parent-run-id", help="Neutral ID of a prior run for an exploratory follow-up")
     architecture.add_argument("--combined", action="store_true", help="Use the original single-context review")
     architecture.add_argument("--muse-investigator", action="store_true",
                               help="Send overview frames to Meta Muse and curated evidence to OpenAI Astra")
@@ -359,6 +362,7 @@ def main(argv: list[str] | None = None) -> int:
                                      preparation_effort=args.preparation_effort, judge_effort=args.judge_effort,
                                      structured_judge=args.structured_judge, subscription=subscription,
                                      sol_finder=args.sol_finder, judge_policy=args.judge_policy,
+                                     experiment_type=args.experiment_type, parent_run_id=args.parent_run_id,
                                      resume_judge=args.resume_judge, raise_total_usd=args.raise_total_usd)
             report = config.output_dir / "report.md"
             print(report.read_text().removeprefix("# "))

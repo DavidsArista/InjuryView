@@ -21,6 +21,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
@@ -36,7 +37,7 @@ jobs:
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Check source and tests
         run: |
-          ruff check src tests
+          ruff check src tests eval/check_phase2.py
           mypy
       - name: Run offline tests
         run: python -m pytest -q
@@ -52,3 +53,18 @@ jobs:
             --video data/fixtures/synthetic.mp4 --output runs/demo
           test -s runs/demo/report.md
           test -s runs/demo/details.md
+      - name: Rehearse the frozen Phase 2 v2 checkout offline
+        run: |
+          freeze=$(git log -1 --diff-filter=A --format=%H -- eval/phase2-v2.json)
+          test -n "$freeze"
+          git diff --exit-code "$freeze" HEAD -- eval/phase2-v2.json
+          git worktree add --detach "$RUNNER_TEMP/phase2-v2" "$freeze"
+          cd "$RUNNER_TEMP/phase2-v2"
+          uv sync --locked --extra dev --python "$(command -v python)"
+          source .venv/bin/activate
+          python eval/check_phase2.py
+          python -m injury_analysis make-fixture --output data/fixtures/play.mp4
+          python -m injury_analysis native-video --mock --adaptive-finder --experiment-type phase2-v2 \
+            --effort high --judge-effort medium --judge-policy always --max-cost-usd 2 \
+            --video data/fixtures/play.mp4 --label sideline --player-number 7 --jersey-color white --output runs/pilot
+          python eval/check_phase2.py --mock runs/pilot

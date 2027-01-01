@@ -141,14 +141,24 @@ def structure_id(name: str | None) -> str | None:
     if not name or re.search(r"[/;,+&?]", name):
         return None
     text = _words(name)
-    # Strip a trailing site only when it agrees with the named structure.
-    # assess() still checks laterality against the original, unmodified label.
+    # Check both ends independently. assess() checks laterality on the original text.
     site = re.search(r" of (?:the )?(?:(?:left|right) )?([a-z]+)$", text)
     if site and site[1] in _SITE_STRUCTURES:
         structure = _normalize_structure(text[:site.start()])
-        if structure in _SITE_STRUCTURES[site[1]]:
-            return structure
+        if structure is None or structure in _STRUCTURES:
+            return structure if structure in _SITE_STRUCTURES[site[1]] else None
     return _normalize_structure(text)
+
+
+def _known_structure(term: str) -> str | None:
+    if term in _IDS:
+        return _IDS[term]
+    # Accept a long name and its own abbreviation in either order.
+    if " " in term:
+        for left, right in (term.rsplit(" ", 1), term.split(" ", 1)):
+            if left in _IDS and _IDS[left] == _IDS.get(right):
+                return _IDS[left]
+    return None
 
 
 def _normalize_structure(text: str) -> str | None:
@@ -158,17 +168,14 @@ def _normalize_structure(text: str) -> str | None:
         return None
     text = re.sub(r"^(?:(?:possible|suspected|left|right|center|partial|complete|torn|ruptured) )+", "", text)
     text = re.sub(r" (?:injury|strain|sprain|tear|rupture|contusion|fracture)$", "", text)
-    for prefix in ("", "knee ", "elbow ", "medial elbow ", "thigh ", "ankle "):
-        if text.startswith(prefix):
-            term = text[len(prefix):]
-            if term in _IDS:
-                return _IDS[term]
-            # Accept a long name and its own abbreviation in either order.
-            # Never collapse two different structures into a single prediction.
-            if " " in term:
-                for left, right in (term.rsplit(" ", 1), term.split(" ", 1)):
-                    if left in _IDS and _IDS[left] == _IDS.get(right):
-                        return _IDS[left]
+    # Match entire names first, including aliases such as "ankle syndesmosis".
+    if structure := _known_structure(text):
+        return structure
+    site, _, term = text.partition(" ")
+    if site == "medial" and term.startswith("elbow "):
+        site, _, term = term.partition(" ")
+    if site in _SITE_STRUCTURES and (structure := _known_structure(term)):
+        return structure if structure in _SITE_STRUCTURES[site] else None
     # Unlisted structures require an exact normalized name or supplied alias.
     return text.replace(" ", "_") or None
 
@@ -287,7 +294,7 @@ def score_regions(directory: Path, annotations: AnnotationSet) -> list[RegionSco
 
     provenance = {key: config.get(key) for key in (
         "architecture", "subjects", "max_frames", "full_size_crops", "git_commit", "git_dirty", "resumptions", "finder_model", "model", "finder_effort",
-        "effort", "judge_effort", "judge_policy", "wall_s",
+        "effort", "judge_effort", "judge_policy", "wall_s", "runtime", "experiment_type", "parent_run_id",
     )}
     provenance.update(usage, video_sha256=hashes)
     subjects = config.get("subjects") or []
@@ -333,7 +340,8 @@ def _repeatability(rows: list[RegionScore], stage: str) -> dict:
             continue
         key = (row.event_id, list(p["video_sha256"].items()), p["subjects"],
                p["architecture"], p["model"], p["finder_model"], p["finder_effort"], p["effort"],
-               p["judge_policy"], p["judge_effort"], p["full_size_crops"], p["max_frames"], p["git_commit"])
+               p["judge_policy"], p["judge_effort"], p["full_size_crops"], p["max_frames"], p["git_commit"],
+               p.get("runtime"), p.get("experiment_type"), p.get("parent_run_id"))
         pick = (score.side, score.region, score.injury_side, score.injury_region, _words(score.injury_type or ""))
         groups.setdefault(json.dumps(key, sort_keys=True), []).append(pick)
     return _rate([a == b for group in groups.values() for a, b in combinations(group, 2)])

@@ -70,6 +70,12 @@ def verify_resume(config: RunConfig, settings: dict, raise_total_usd: float | No
         prior = json.loads((directory / "run_config.json").read_text())
         if prior["status"] != "partial" or prior["final_source"] != "review":
             raise RunStopped("Only a partial Architecture C judge can be resumed.")
+        if prior.get("experiment_type") == "phase2-v2":
+            raise RunStopped("The Phase 2 pilot excludes judge resumptions.")
+        if "runtime" in prior and any(prior[key] != settings[key] for key in (
+            "runtime", "experiment_type", "parent_run_id",
+        )):
+            raise RunStopped("Resume requires the original runtime settings and experiment metadata.")
         if any(prior[key] != settings[key] for key in (
             "architecture", "model", "effort", "mock", "judge_effort", "subjects", "max_frames",
             "max_duration_s", "full_size_crops", "judge_policy", "max_cost_usd",

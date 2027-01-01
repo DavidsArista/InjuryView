@@ -31,7 +31,7 @@ The current experiment, **Architecture C**, keeps an overview of every angle and
 
 [Explore Architecture C](docs/architecture.md) · [Compare earlier approaches](docs/research-history/README.md)
 
-**Phase 2 · Evaluation protocol.** We froze the application and scoring rules for a pilot on ten previously unused plays, including two controls. [Read the protocol and check the configuration offline](docs/phase-2.md).
+**Phase 2 · Evaluation protocol v2.** We froze the application, scoring rules and runtime settings for a pilot on ten previously unused plays, including two controls. [Rehearse the frozen version offline](docs/phase-2.md).
 
 ## What happened in testing
 

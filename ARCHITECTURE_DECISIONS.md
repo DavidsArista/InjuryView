@@ -4,7 +4,13 @@ A running record of what we chose, why, and what would change it. Newest entry f
 
 ---
 
-## Phase 2 · Freeze Architecture C for evaluation
+## Phase 2 v2 · Verify the execution settings
+
+An exploratory 131-timestamp read exceeded FFmpeg's expression depth. Balanced additions preserve the timestamp windows and decode order at both the 180-frame review limit and 240-frame preview limit. The scorer now checks leading and trailing sites against the same structure vocabulary.
+
+The [v2 freeze](eval/phase2-v2.json) includes the hamstring aliases, both fixes and an offline checker. A clean Git checkout alone could miss a runtime change to an output cap. New adaptive runs record the effective limits, prompt hashes, sampling settings and experiment lineage. The [protocol](docs/phase-2.md) keeps v1, exploratory and v2 attempts separate. The inference model and default budgets are unchanged.
+
+## Phase 2 v1 · Freeze Architecture C for evaluation
 
 **Started 2026-12-31.** The [evaluation protocol](docs/phase-2.md) pins the application and dependencies to `4b112ca`, including the corrected first-choice scorer. The [offline check](eval/check_phase2.py) compares the checkout and recorded settings with the [frozen profile](eval/phase2.json). No inference defaults changed.
 
